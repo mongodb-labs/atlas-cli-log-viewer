@@ -10,9 +10,9 @@ pub struct Cli {
 #[derive(Subcommand)]
 pub enum PluginSubCommands {
     /// Plugin root subcommand
-    RsExample  {
+    RsExample {
         #[command(subcommand)]
-        command: PluginCommand
+        command: PluginCommand,
     },
 }
 
@@ -24,12 +24,14 @@ pub enum PluginCommand {
     Printenv,
     /// Reads name and prints it
     Stdinreader,
+    /// View logs
+    Viewlog,
 }
 
-impl Into<PluginCommand> for Cli{
-    fn into(self) -> PluginCommand {
-        match self.command {
-            PluginSubCommands::RsExample { command } => command
+impl From<Cli> for PluginCommand {
+    fn from(val: Cli) -> Self {
+        match val.command {
+            PluginSubCommands::RsExample { command } => command,
         }
     }
 }

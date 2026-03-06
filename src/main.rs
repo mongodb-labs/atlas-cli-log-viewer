@@ -6,6 +6,8 @@ use clap::Parser;
 use dialoguer::Input;
 
 mod args;
+mod atlas;
+mod logviewer;
 
 fn main() -> Result<()> {
     let args: PluginCommand = Cli::parse().into();
@@ -14,6 +16,7 @@ fn main() -> Result<()> {
         PluginCommand::Hello => hello(),
         PluginCommand::Printenv => printenv(),
         PluginCommand::Stdinreader => stdinreader(),
+        PluginCommand::Viewlog => logviewer::view_log(),
     }
 }
 

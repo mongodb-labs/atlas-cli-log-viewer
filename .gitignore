@@ -1,2 +1,6 @@
+# Ignore IDE settings
+/.vscode
+
+# Ignore build artifacts
 /target
 /manifest.yml
