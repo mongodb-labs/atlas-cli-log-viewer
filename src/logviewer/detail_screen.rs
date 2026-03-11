@@ -99,7 +99,11 @@ impl Screen for DetailScreen {
 
         self.visible_height = chunks[0].height.saturating_sub(2) as usize;
 
-        let visible_lines = self.lines[self.scroll..].to_vec();
+        let visible_lines: Vec<_> = self.lines[self.scroll..]
+            .iter()
+            .take(self.visible_height)
+            .cloned()
+            .collect();
         let paragraph = Self::create_detail_paragraph(visible_lines, "Log Entry Detail");
 
         frame.render_widget(paragraph, chunks[0]);

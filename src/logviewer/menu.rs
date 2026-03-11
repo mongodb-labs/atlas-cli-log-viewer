@@ -62,17 +62,6 @@ impl MenuScreen {
             Ok(ScreenAction::NoOp)
         }
     }
-
-    fn get_item_style(&self, index: usize) -> Style {
-        if Some(index) == self.list_state.selected() {
-            Style::default()
-                .fg(Color::Black)
-                .bg(Color::White)
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::default()
-        }
-    }
 }
 
 impl Screen for MenuScreen {
@@ -85,18 +74,21 @@ impl Screen for MenuScreen {
         let items: Vec<ListItem> = self
             .clusters
             .iter()
-            .enumerate()
-            .map(|(i, cluster)| {
-                let style = self.get_item_style(i);
-                ListItem::new(cluster.clone()).style(style)
-            })
+            .map(|cluster| ListItem::new(cluster.clone()))
             .collect();
 
-        let list = List::new(items).block(
-            Block::default()
-                .borders(Borders::ALL)
-                .title("Select a cluster"),
-        );
+        let list = List::new(items)
+            .block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .title("Select a cluster"),
+            )
+            .highlight_style(
+                Style::default()
+                    .fg(Color::Black)
+                    .bg(Color::White)
+                    .add_modifier(Modifier::BOLD),
+            );
 
         frame.render_stateful_widget(list, chunks[0], &mut self.list_state);
 

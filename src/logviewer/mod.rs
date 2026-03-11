@@ -19,46 +19,52 @@ use ratatui::{backend::CrosstermBackend, Terminal};
 use screen::{Screen, ScreenAction};
 use std::io;
 
+struct TerminalManager {
+    terminal: Terminal<CrosstermBackend<io::Stdout>>,
+}
+
+impl TerminalManager {
+    fn new() -> Result<Self> {
+        enable_raw_mode()?;
+        let mut stdout = io::stdout();
+        execute!(stdout, EnterAlternateScreen)?;
+        let backend = CrosstermBackend::new(stdout);
+        let mut terminal = Terminal::new(backend)?;
+        terminal.clear()?;
+        Ok(Self { terminal })
+    }
+}
+
+impl Drop for TerminalManager {
+    fn drop(&mut self) {
+        let _ = disable_raw_mode();
+        let _ = execute!(self.terminal.backend_mut(), LeaveAlternateScreen);
+        let _ = self.terminal.show_cursor();
+    }
+}
+
 pub fn view_log() -> Result<()> {
-    // Setup terminal
-    enable_raw_mode()?;
-    let mut stdout = io::stdout();
-    execute!(stdout, EnterAlternateScreen)?;
-    let backend = CrosstermBackend::new(stdout);
-    let mut terminal = Terminal::new(backend)?;
-    terminal.clear()?;
+    let mut manager = TerminalManager::new()?;
+    let mut screens: Vec<Box<dyn Screen>> = vec![Box::new(menu::MenuScreen::new())];
 
-    // Initialize screen stack with menu showing clusters
-    let mut screen_stack: Vec<Box<dyn Screen>> = vec![Box::new(menu::MenuScreen::new())];
+    while !screens.is_empty() {
+        let current = screens.last_mut().unwrap();
+        manager.terminal.draw(|f| current.render(f))?;
 
-    // Main event loop
-    let result = loop {
-        if let Some(current_screen) = screen_stack.last_mut() {
-            terminal.draw(|f| current_screen.render(f))?;
-
-            if let Event::Key(key) = event::read()? {
-                match current_screen.handle_input(key.code)? {
-                    ScreenAction::NoOp => {}
-                    ScreenAction::Push(new_screen) => {
-                        screen_stack.push(new_screen);
-                    }
-                    ScreenAction::Pop => {
-                        screen_stack.pop();
-                        if screen_stack.is_empty() {
-                            break Ok(());
-                        }
-                    }
-                }
-            }
+        let action = if let Event::Key(key) = event::read()? {
+            current.handle_input(key.code)?
         } else {
-            break Ok(());
+            ScreenAction::NoOp
+        };
+
+        match action {
+            ScreenAction::NoOp => {}
+            ScreenAction::Push(screen) => screens.push(screen),
+            ScreenAction::Pop => {
+                screens.pop();
+            }
         }
-    };
+    }
 
-    // Restore terminal
-    disable_raw_mode()?;
-    execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
-    terminal.show_cursor()?;
-
-    result
+    Ok(())
 }
