@@ -1,0 +1,147 @@
+//! E2E snapshot tests for the log viewer UI using ratatui TestBackend and insta.
+//!
+//! - Run: `cargo test snapshot`
+//! - Update snapshots after UI changes: `INSTA_UPDATE=1 cargo test snapshot` or
+//!   run tests (they fail), then `cargo insta review` (requires `cargo install cargo-insta`).
+
+use super::detail_screen::DetailScreen;
+use super::log_entry::{self, MongoLogEntry};
+use super::menu::MenuScreen;
+use super::screen::Screen;
+use super::table_view::{self, TableViewState};
+use super::viewer::ViewerScreen;
+use insta::assert_snapshot;
+use ratatui::{backend::TestBackend, Terminal};
+
+const TERM_WIDTH: u16 = 120;
+const TERM_HEIGHT: u16 = 24;
+/// Tall enough that ViewerScreen shows both table and log entry detail preview (MIN_VISIBLE_ROWS_FOR_PREVIEW).
+const TERM_HEIGHT_TALL: u16 = 40;
+
+const FIXTURE_LINE_ACCEPTED: &str = r#"{"t":{"$date":"2024-01-15T10:30:45.123Z"},"s":"I","c":"NETWORK","id":12345,"ctx":"conn123","msg":"Connection accepted"}"#;
+const FIXTURE_LINE_CHECKPOINT: &str = r#"{"t":{"$date":"2024-01-15T10:30:46.000Z"},"s":"W","c":"STORAGE","id":67890,"ctx":"ctx2","msg":"Checkpoint started"}"#;
+const FIXTURE_LINE_CLIENT_METADATA: &str = r#"{"t":{"$date":"2025-12-10T10:56:38.068+00:00"},"s":"I","c":"NETWORK","id":51800,"ctx":"conn856","msg":"client metadata","attr":{"client":"conn856","doc":{"application":{"name":"MongoDB CPS Module v13.44.0.10048 (git: 1d7fbecd2d056bbe82e150075c63f5852b30b320)"},"driver":{"name":"mongo-go-driver","version":"v1.12.0-cloud"},"os":{"architecture":"arm64","type":"linux"},"platform":"go1.24.10"},"negotiatedCompressors":[],"remote":"203.0.113.1:38448"}}"#;
+/// Entry with attr, svc, tags, truncated, size — exercises table column truncation (attr and msg are long).
+const FIXTURE_LINE_WITH_ATTR_AND_OPTIONS: &str = r#"{"t":{"$date":"2024-01-15T10:31:00.000Z"},"s":"W","c":"QUERY","id":12345,"ctx":"conn99","svc":"mongos","msg":"Slow query: collection scan on mydb.mycol took 150ms and examined 50000 documents without index","attr":{"type":"cursor","planSummary":"COLLSCAN","millis":150,"remote":"203.0.113.1:40123","filter":{"a":1,"b":{"$gt":100}},"docsExamined":50000},"tags":["slow"],"truncated":{"omitted":1024},"size":{"original":65536}}"#;
+
+fn parse_line(line: &str) -> MongoLogEntry {
+    log_entry::parse_log_line(line).expect("fixture must parse")
+}
+
+fn fixture(line: &str) -> MongoLogEntry {
+    parse_line(line)
+}
+
+fn fixtures(lines: &[&str]) -> Vec<MongoLogEntry> {
+    lines.iter().map(|line| parse_line(line)).collect()
+}
+
+#[test]
+fn snapshot_menu() {
+    let clusters = vec![
+        "cluster-a".into(),
+        "cluster-b".into(),
+        "my-replica-set".into(),
+    ];
+    let mut menu = MenuScreen::from_clusters(clusters);
+    let mut terminal =
+        Terminal::new(TestBackend::new(TERM_WIDTH, TERM_HEIGHT)).expect("test terminal");
+
+    terminal.draw(|frame| menu.render(frame)).unwrap();
+
+    assert_snapshot!(terminal.backend());
+}
+
+#[test]
+fn snapshot_detail_screen() {
+    let entry = fixture(FIXTURE_LINE_ACCEPTED);
+    let mut detail_screen = DetailScreen::new(&entry);
+    let mut terminal =
+        Terminal::new(TestBackend::new(TERM_WIDTH, TERM_HEIGHT)).expect("test terminal");
+
+    terminal.draw(|frame| detail_screen.render(frame)).unwrap();
+
+    assert_snapshot!(terminal.backend());
+}
+
+#[test]
+fn snapshot_detail_screen_client_metadata() {
+    let entry = fixture(FIXTURE_LINE_CLIENT_METADATA);
+    let mut detail_screen = DetailScreen::new(&entry);
+    let mut terminal =
+        Terminal::new(TestBackend::new(TERM_WIDTH, TERM_HEIGHT)).expect("test terminal");
+
+    terminal.draw(|frame| detail_screen.render(frame)).unwrap();
+
+    assert_snapshot!(terminal.backend());
+}
+
+#[test]
+fn snapshot_table_view() {
+    let entries = fixtures(&[FIXTURE_LINE_ACCEPTED, FIXTURE_LINE_CHECKPOINT]);
+    let state = TableViewState::default();
+    let visible_height = 10;
+    let filename = "test.log";
+    let mut terminal =
+        Terminal::new(TestBackend::new(TERM_WIDTH, TERM_HEIGHT)).expect("test terminal");
+
+    terminal
+        .draw(|frame| {
+            let area = frame.area();
+            let table =
+                table_view::render_table(&entries, &state, visible_height, filename, area.width);
+            frame.render_widget(table, area);
+        })
+        .unwrap();
+
+    assert_snapshot!(terminal.backend());
+}
+
+#[test]
+fn snapshot_table_view_with_attr_truncation() {
+    let entries = fixtures(&[
+        FIXTURE_LINE_ACCEPTED,
+        FIXTURE_LINE_WITH_ATTR_AND_OPTIONS,
+        FIXTURE_LINE_CHECKPOINT,
+    ]);
+    let state = TableViewState::default();
+    let visible_height = 10;
+    let filename = "test.log";
+    let mut terminal =
+        Terminal::new(TestBackend::new(TERM_WIDTH, TERM_HEIGHT)).expect("test terminal");
+
+    terminal
+        .draw(|frame| {
+            let area = frame.area();
+            let table =
+                table_view::render_table(&entries, &state, visible_height, filename, area.width);
+            frame.render_widget(table, area);
+        })
+        .unwrap();
+
+    assert_snapshot!(terminal.backend());
+}
+
+#[test]
+fn snapshot_viewer_with_table_and_detail_preview() {
+    let entries = fixtures(&[FIXTURE_LINE_ACCEPTED, FIXTURE_LINE_CHECKPOINT]);
+    let mut viewer = ViewerScreen::from_entries(entries, "test.log");
+    let mut terminal =
+        Terminal::new(TestBackend::new(TERM_WIDTH, TERM_HEIGHT_TALL)).expect("test terminal");
+
+    terminal.draw(|frame| viewer.render(frame)).unwrap();
+
+    assert_snapshot!(terminal.backend());
+}
+
+#[test]
+fn snapshot_viewer_table_only() {
+    let entries = fixtures(&[FIXTURE_LINE_ACCEPTED, FIXTURE_LINE_CHECKPOINT]);
+    let mut viewer = ViewerScreen::from_entries(entries, "test.log");
+    let mut terminal =
+        Terminal::new(TestBackend::new(TERM_WIDTH, TERM_HEIGHT)).expect("test terminal");
+
+    terminal.draw(|frame| viewer.render(frame)).unwrap();
+
+    assert_snapshot!(terminal.backend());
+}

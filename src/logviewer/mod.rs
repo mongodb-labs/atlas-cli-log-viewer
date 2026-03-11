@@ -6,6 +6,9 @@ mod screen;
 mod table_view;
 mod viewer;
 
+#[cfg(test)]
+mod snapshot_tests;
+
 use anyhow::Result;
 use crossterm::{
     event::{self, Event},

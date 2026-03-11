@@ -4,3 +4,6 @@
 # Ignore build artifacts
 /target
 /manifest.yml
+
+# Ignore logs
+/logs

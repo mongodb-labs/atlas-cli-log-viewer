@@ -18,3 +18,5 @@ pub fn get_cluster_log(_cluster_name: &str) -> anyhow::Result<String> {
     let path = Path::new(LOG_DOWNLOAD_PATH).join("LOGFILE.log.gz");
     extract_file(&path).context("Failed to extract log file")
 }
+
+// TODO: Add tests for this module when api call is implemented

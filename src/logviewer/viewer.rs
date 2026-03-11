@@ -43,6 +43,17 @@ impl ViewerScreen {
         })
     }
 
+    /// Build from in-memory entries (for tests/snapshots). Skips cluster I/O.
+    #[cfg(test)]
+    pub fn from_entries(entries: Vec<MongoLogEntry>, filename: impl Into<String>) -> Self {
+        Self {
+            entries,
+            filename: filename.into(),
+            table_state: TableViewState::new(),
+            table_visible_height: 0,
+        }
+    }
+
     fn render_help_panel() -> Paragraph<'static> {
         let help_text = "↑/↓: Scroll | Enter: Full Detail | q/Esc: Back";
 
@@ -68,6 +79,7 @@ impl ViewerScreen {
             &self.table_state,
             self.table_visible_height,
             &self.filename,
+            area.width,
         );
         frame.render_widget(table, area);
     }

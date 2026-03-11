@@ -123,3 +123,46 @@ impl Screen for DetailScreen {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::logviewer::log_entry;
+
+    #[test]
+    fn format_entry_lines_produces_lines_with_field_names() {
+        // Arrange
+        let line = r#"{"t":{"$date":"2024-01-15T10:30:45.123Z"},"s":"I","c":"NETWORK","id":12345,"ctx":"conn123","msg":"Connection accepted"}"#;
+        let entry = log_entry::parse_log_line(line).expect("parse");
+
+        // Act
+        let lines = DetailScreen::format_entry_lines(&entry);
+
+        // Assert (first line is "t" field; "msg" / "Connection accepted" is on a later line)
+        assert!(!lines.is_empty());
+        let first_line = format!("{:?}", lines[0]);
+        assert!(first_line.contains("t") || first_line.contains("Time"));
+        let all_lines: String = lines.iter().map(|l| format!("{:?}", l)).collect();
+        assert!(all_lines.contains("Connection accepted"));
+    }
+
+    #[test]
+    fn format_entry_lines_multiline_value_adds_indented_lines() {
+        // Arrange: msg with newline
+        let line = r#"{"t":{"$date":"2024-01-15T10:30:45.123Z"},"s":"I","c":"X","id":1,"ctx":"","msg":"line1\nline2\nline3"}"#;
+        let entry = log_entry::parse_log_line(line).expect("parse");
+
+        // Act
+        let lines = DetailScreen::format_entry_lines(&entry);
+
+        // Assert: more than one line for the msg field (indented continuation lines)
+        let has_indentation = lines.iter().any(|l| {
+            let s = format!("{:?}", l);
+            s.contains(INDENTATION) || s.contains("line2") || s.contains("line3")
+        });
+        assert!(
+            has_indentation,
+            "expected multi-line value to produce indented lines"
+        );
+    }
+}

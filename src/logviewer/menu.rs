@@ -29,6 +29,17 @@ impl MenuScreen {
         }
     }
 
+    /// Build from a list of cluster names (for tests/snapshots). Skips cluster I/O.
+    #[cfg(test)]
+    pub fn from_clusters(clusters: Vec<String>) -> Self {
+        let mut list_state = ListState::default();
+        list_state.select(Some(0));
+        Self {
+            clusters,
+            list_state,
+        }
+    }
+
     fn move_up(&mut self) {
         let selected = self.list_state.selected().unwrap_or(0);
         self.list_state.select(Some(selected.saturating_sub(1)));

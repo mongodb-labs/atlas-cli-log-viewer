@@ -35,3 +35,21 @@ impl From<Cli> for PluginCommand {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_viewlog_subcommand() {
+        // Arrange
+        let args = ["bin", "rs-example", "viewlog"];
+
+        // Act
+        let cli = Cli::parse_from(args);
+        let cmd: PluginCommand = cli.into();
+
+        // Assert
+        assert!(matches!(cmd, PluginCommand::Viewlog));
+    }
+}

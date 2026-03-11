@@ -1,9 +1,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-pub const ATTR_SUMMARY_LENGTH: usize = 20;
 pub const TAGS_SUMMARY_LENGTH: usize = 15;
-pub const TRUNCATED_SUMMARY_LENGTH: usize = 10;
 pub const SIZE_SUMMARY_LENGTH: usize = 10;
 
 fn deserialize_optional_json_as_string<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
@@ -80,26 +78,29 @@ impl MongoLogEntry {
     }
 
     #[must_use]
-    pub fn get_attr_summary(&self) -> String {
-        truncate_optional(self.attr.as_ref(), ATTR_SUMMARY_LENGTH)
+    pub fn get_attr_summary_with_max_len(&self, max_len: usize) -> String {
+        truncate_optional(self.attr.as_deref(), max_len)
+    }
+
+    #[must_use]
+    pub fn get_msg_summary_with_max_len(&self, max_len: usize) -> String {
+        truncate_optional(Some(&self.msg), max_len)
     }
 
     #[must_use]
     pub fn get_tags_summary(&self) -> String {
-        self.tags
-            .as_ref()
-            .map(|t| truncate_with_ellipsis(&format!("{t:?}"), TAGS_SUMMARY_LENGTH))
-            .unwrap_or_default()
+        let s = self.tags.as_ref().map(|t| format!("{t:?}"));
+        truncate_optional(s.as_deref(), TAGS_SUMMARY_LENGTH)
     }
 
     #[must_use]
-    pub fn get_truncated_summary(&self) -> String {
-        truncate_optional(self.truncated.as_ref(), TRUNCATED_SUMMARY_LENGTH)
+    pub fn get_truncated_summary_with_max_len(&self, max_len: usize) -> String {
+        truncate_optional(self.truncated.as_deref(), max_len)
     }
 
     #[must_use]
     pub fn get_size_summary(&self) -> String {
-        truncate_optional(self.size.as_ref(), SIZE_SUMMARY_LENGTH)
+        truncate_optional(self.size.as_deref(), SIZE_SUMMARY_LENGTH)
     }
 
     #[must_use]
@@ -118,21 +119,21 @@ impl MongoLogEntry {
 
         fields.push(("msg".to_string(), self.msg.clone()));
 
-        if let Some(attr) = &self.attr {
-            fields.push(("attr".to_string(), Self::pretty_print_json(attr)));
-        }
+        let push_opt_json =
+            |fields: &mut Vec<(String, String)>, name: &str, value: Option<&String>| {
+                if let Some(s) = value {
+                    fields.push((name.to_string(), Self::pretty_print_json(s)));
+                }
+            };
+
+        push_opt_json(&mut fields, "attr", self.attr.as_ref());
 
         if let Some(tags) = &self.tags {
             fields.push(("tags".to_string(), format!("{tags:?}")));
         }
 
-        if let Some(truncated) = &self.truncated {
-            fields.push(("truncated".to_string(), Self::pretty_print_json(truncated)));
-        }
-
-        if let Some(size) = &self.size {
-            fields.push(("size".to_string(), Self::pretty_print_json(size)));
-        }
+        push_opt_json(&mut fields, "truncated", self.truncated.as_ref());
+        push_opt_json(&mut fields, "size", self.size.as_ref());
 
         fields
     }
@@ -149,17 +150,19 @@ pub fn parse_log_line(line: &str) -> Option<MongoLogEntry> {
 }
 
 fn truncate_with_ellipsis(s: &str, max_len: usize) -> String {
+    const ELLIPSIS: &str = "…";
     let char_count = s.chars().count();
     if char_count > max_len {
-        let truncate_at = max_len.saturating_sub(3); // Reserve 3 chars for "..."
+        let truncate_at = max_len.saturating_sub(ELLIPSIS.chars().count()); // Reserve space for "…"
         let truncated: String = s.chars().take(truncate_at).collect();
-        format!("{truncated}...")
+        format!("{truncated}{ELLIPSIS}")
     } else {
         s.to_string()
     }
 }
 
-fn truncate_optional(opt: Option<&String>, max_len: usize) -> String {
+/// Truncates the string with "…" when over max_len; returns default for None.
+fn truncate_optional(opt: Option<&str>, max_len: usize) -> String {
     opt.map(|s| truncate_with_ellipsis(s, max_len))
         .unwrap_or_default()
 }
@@ -167,13 +170,18 @@ fn truncate_optional(opt: Option<&String>, max_len: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use anyhow::anyhow;
 
     #[test]
-    fn test_parse_mongo_log() {
-        let line = r#"{"t":{"$date":"2024-01-15T10:30:45.123Z"},"s":"I","c":"NETWORK","id":12345,"ctx":"conn123","svc":"mongod","msg":"Connection accepted","attr":{"remote":"192.168.1.100:54321","connectionId":42}}"#;
+    fn test_parse_mongo_log() -> anyhow::Result<()> {
+        // Arrange
+        // 203.0.113.0/24 is TEST-NET (RFC 5737), reserved for documentation/examples
+        let line = r#"{"t":{"$date":"2024-01-15T10:30:45.123Z"},"s":"I","c":"NETWORK","id":12345,"ctx":"conn123","svc":"mongod","msg":"Connection accepted","attr":{"remote":"203.0.113.1:54321","connectionId":42}}"#;
 
-        let entry = parse_log_line(line).expect("Failed to parse");
+        // Act
+        let entry = parse_log_line(line).ok_or_else(|| anyhow!("Failed to parse"))?;
 
+        // Assert
         assert_eq!(entry.s, "I");
         assert_eq!(entry.c, "NETWORK");
         assert_eq!(entry.id, 12345);
@@ -181,24 +189,73 @@ mod tests {
         assert_eq!(entry.svc, "mongod");
         assert_eq!(entry.msg, "Connection accepted");
 
-        let attr = entry.attr.expect("attr should be present");
-        assert!(attr.contains("192.168.1.100"));
+        let attr = entry
+            .attr
+            .ok_or_else(|| anyhow!("attr should be present"))?;
+        assert!(attr.contains("203.0.113.1"));
         assert!(attr.contains("connectionId"));
+        Ok(())
     }
 
     #[test]
-    fn test_parse_with_truncated_and_size() {
+    fn test_parse_with_truncated_and_size() -> anyhow::Result<()> {
+        // Arrange
         let line = r#"{"t":{"$date":"2024-01-15T10:30:47.789Z"},"s":"E","c":"QUERY","id":11111,"ctx":"conn456","msg":"Query failed","attr":{"error":"timeout"},"truncated":{"omitted":1024},"size":{"original":2048}}"#;
 
-        let entry = parse_log_line(line).expect("Failed to parse");
+        // Act
+        let entry = parse_log_line(line).ok_or_else(|| anyhow!("Failed to parse"))?;
 
+        // Assert
         assert_eq!(entry.s, "E");
         assert_eq!(entry.msg, "Query failed");
 
-        let truncated = entry.truncated.expect("truncated should be present");
+        let truncated = entry
+            .truncated
+            .ok_or_else(|| anyhow!("truncated should be present"))?;
         assert!(truncated.contains("omitted"));
 
-        let size = entry.size.expect("size should be present");
+        let size = entry
+            .size
+            .ok_or_else(|| anyhow!("size should be present"))?;
         assert!(size.contains("original"));
+        Ok(())
+    }
+
+    #[test]
+    fn parse_log_line_returns_none_for_invalid_json() {
+        // Arrange & Act & Assert
+        assert!(parse_log_line("not json").is_none());
+        assert!(parse_log_line("").is_none());
+        assert!(parse_log_line(r#"{"incomplete":"#).is_none());
+    }
+
+    #[test]
+    fn get_timestamp_extracts_time_portion() -> anyhow::Result<()> {
+        // Arrange
+        let line = r#"{"t":{"$date":"2024-01-15T10:30:45.123Z"},"s":"I","c":"NETWORK","id":1,"ctx":"","msg":"x"}"#;
+
+        // Act
+        let entry = parse_log_line(line).ok_or_else(|| anyhow!("parse"))?;
+        let timestamp = entry.get_timestamp();
+
+        // Assert
+        assert_eq!(timestamp, "10:30:45");
+        Ok(())
+    }
+
+    #[test]
+    fn get_attr_summary_with_max_len_truncates_to_given_length() -> anyhow::Result<()> {
+        // Arrange: attr longer than requested max_len
+        let line = r#"{"t":{"$date":"2024-01-15T10:30:45.123Z"},"s":"I","c":"NETWORK","id":1,"ctx":"","msg":"x","attr":{"longKey":"123456789012345678901234567890"}}"#;
+        let max_len = 20;
+
+        // Act
+        let entry = parse_log_line(line).ok_or_else(|| anyhow!("parse"))?;
+        let summary = entry.get_attr_summary_with_max_len(max_len);
+
+        // Assert: truncated with ellipsis, length within limit
+        assert!(summary.ends_with('…'));
+        assert!(summary.chars().count() <= max_len + 1);
+        Ok(())
     }
 }
