@@ -1,4 +1,4 @@
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
 pub const TAGS_SUMMARY_LENGTH: usize = 15;
@@ -32,7 +32,7 @@ where
 /// - `ctx`: Context (e.g., connection ID)
 /// - `msg`: Human-readable message
 /// - Optional fields: `svc`, `attr`, `tags`, `truncated`, `size`
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Debug, Deserialize, Clone)]
 pub struct MongoLogEntry {
     #[serde(deserialize_with = "deserialize_mongo_timestamp")]
     pub t: String,

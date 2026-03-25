@@ -22,7 +22,7 @@ const TABLE_COLUMN_CONSTRAINTS: [Constraint; 11] = [
 
 const ATTR_COLUMN_INDEX: usize = 7;
 const MSG_COLUMN_INDEX: usize = 5;
-const TRUNCATED_COLUMN_INDEX: usize = 6;
+const TRUNCATED_COLUMN_INDEX: usize = 9;
 
 const ELLIPSIS_MARGIN: u16 = 6;
 const DEFAULT_COLUMN_WIDTH: u16 = 20;

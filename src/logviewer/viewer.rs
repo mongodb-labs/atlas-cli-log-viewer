@@ -1,15 +1,14 @@
 use crate::atlas;
 
-use super::detail_screen::DetailScreen;
+use super::detail_screen::{self, DetailScreen};
 use super::log_entry::{self, MongoLogEntry};
-use super::screen::{Screen, ScreenAction};
+use super::screen::{self, Screen, ScreenAction};
 use super::table_view::{self, TableViewState};
 use anyhow::Result;
 use crossterm::event::KeyCode;
 use ratatui::{
     layout::{Constraint, Direction, Layout},
-    style::{Color, Style},
-    widgets::{Block, Borders, Paragraph},
+    widgets::Paragraph,
     Frame,
 };
 
@@ -54,17 +53,9 @@ impl ViewerScreen {
         }
     }
 
-    fn render_help_panel() -> Paragraph<'static> {
-        let help_text = "↑/↓: Scroll | Enter: Full Detail | q/Esc: Back";
-
-        Paragraph::new(help_text)
-            .style(Style::default().fg(Color::Gray))
-            .block(Block::default().borders(Borders::ALL))
-    }
-
     fn render_detail_preview(entry: &MongoLogEntry) -> Paragraph<'static> {
-        let all_lines = DetailScreen::format_entry_lines(entry);
-        DetailScreen::create_detail_paragraph(
+        let all_lines = detail_screen::format_entry_lines(entry);
+        detail_screen::create_detail_paragraph(
             all_lines,
             "Log Entry Detail [Enter: Full Screen View]",
         )
@@ -124,8 +115,10 @@ impl Screen for ViewerScreen {
         }
 
         // Render help panel (always at the bottom)
-        let help = Self::render_help_panel();
-        frame.render_widget(help, main_chunks[1]);
+        frame.render_widget(
+            screen::help_panel("↑/↓: Scroll | Enter: Full Detail | q/Esc: Back"),
+            main_chunks[1],
+        );
     }
 
     fn handle_input(&mut self, key: KeyCode) -> Result<ScreenAction> {

@@ -1,5 +1,16 @@
 use anyhow::Result;
-use ratatui::Frame;
+use ratatui::{
+    style::{Color, Style},
+    widgets::{Block, Borders, Paragraph},
+    Frame,
+};
+
+#[must_use]
+pub fn help_panel(text: &'static str) -> Paragraph<'static> {
+    Paragraph::new(text)
+        .style(Style::default().fg(Color::Gray))
+        .block(Block::default().borders(Borders::ALL))
+}
 
 pub enum ScreenAction {
     NoOp,
