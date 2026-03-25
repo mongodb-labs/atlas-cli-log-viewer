@@ -5,11 +5,11 @@
 //!   run tests (they fail), then `cargo insta review` (requires `cargo install cargo-insta`).
 
 use super::detail_screen::DetailScreen;
-use super::log_entry::{self, MongoLogEntry};
 use super::menu::MenuScreen;
 use super::screen::Screen;
 use super::table_view::{self, TableViewState};
 use super::viewer::ViewerScreen;
+use crate::log_entry::{self, MongoLogEntry};
 use insta::assert_snapshot;
 use ratatui::{backend::TestBackend, Terminal};
 
@@ -38,12 +38,32 @@ fn fixtures(lines: &[&str]) -> Vec<MongoLogEntry> {
 
 #[test]
 fn snapshot_menu() {
+    use crate::atlas::{ClusterInfo, MockAtlasApi};
+    use std::sync::Arc;
+
     let clusters = vec![
-        "cluster-a".into(),
-        "cluster-b".into(),
-        "my-replica-set".into(),
+        ClusterInfo {
+            name: "cluster-a".into(),
+            hostnames: vec![
+                "cluster-a-shard-00-00.example.net".into(),
+                "cluster-a-shard-00-01.example.net".into(),
+                "cluster-a-shard-00-02.example.net".into(),
+            ],
+        },
+        ClusterInfo {
+            name: "cluster-b".into(),
+            hostnames: vec!["cluster-b-node-0.example.net".into()],
+        },
+        ClusterInfo {
+            name: "my-replica-set".into(),
+            hostnames: vec![
+                "rs0-node-0.example.net".into(),
+                "rs0-node-1.example.net".into(),
+            ],
+        },
     ];
-    let mut menu = MenuScreen::from_clusters(clusters);
+    let api: Arc<dyn crate::atlas::AtlasApi> = Arc::new(MockAtlasApi::new());
+    let mut menu = MenuScreen::new(clusters, api);
     let mut terminal =
         Terminal::new(TestBackend::new(TERM_WIDTH, TERM_HEIGHT)).expect("test terminal");
 

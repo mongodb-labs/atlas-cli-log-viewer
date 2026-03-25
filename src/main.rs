@@ -7,16 +7,18 @@ use dialoguer::Input;
 
 mod args;
 mod atlas;
+pub mod log_entry;
 mod logviewer;
 
-fn main() -> Result<()> {
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<()> {
     let args: PluginCommand = Cli::parse().into();
 
     match args {
         PluginCommand::Hello => hello(),
         PluginCommand::Printenv => printenv(),
         PluginCommand::Stdinreader => stdinreader(),
-        PluginCommand::Viewlog => logviewer::view_log(),
+        PluginCommand::Viewlog => logviewer::view_log().await,
     }
 }
 

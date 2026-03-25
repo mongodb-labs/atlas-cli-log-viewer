@@ -8,8 +8,8 @@ use ratatui::{
     Frame,
 };
 
-use super::log_entry::MongoLogEntry;
 use super::screen::{Screen, ScreenAction};
+use crate::log_entry::MongoLogEntry;
 
 pub const FIELD_NAME_WIDTH: usize = 5;
 pub const FIELD_SEPARATOR: &str = " | ";
@@ -131,7 +131,7 @@ impl Screen for DetailScreen {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::logviewer::log_entry;
+    use crate::log_entry;
 
     #[test]
     fn format_entry_lines_produces_lines_with_field_names() {

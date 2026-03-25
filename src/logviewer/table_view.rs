@@ -4,7 +4,7 @@ use ratatui::{
     widgets::{Block, Borders, Row, Table},
 };
 
-use super::log_entry::MongoLogEntry;
+use crate::log_entry::MongoLogEntry;
 
 const TABLE_COLUMN_CONSTRAINTS: [Constraint; 11] = [
     Constraint::Length(8),  // Time (HH:MM:SS)

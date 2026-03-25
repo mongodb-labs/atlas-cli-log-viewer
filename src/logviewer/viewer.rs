@@ -1,17 +1,18 @@
-use crate::atlas;
-
 use super::detail_screen::DetailScreen;
-use super::log_entry::{self, MongoLogEntry};
 use super::screen::{Screen, ScreenAction};
 use super::table_view::{self, TableViewState};
+use crate::atlas::{AtlasApi, LogType};
+use crate::log_entry::MongoLogEntry;
 use anyhow::Result;
 use crossterm::event::KeyCode;
 use ratatui::{
-    layout::{Constraint, Direction, Layout},
+    layout::{Alignment, Constraint, Direction, Layout},
     style::{Color, Style},
     widgets::{Block, Borders, Paragraph},
     Frame,
 };
+use std::sync::Arc;
+use tokio::sync::{oneshot, Notify};
 
 const TABLE_HEIGHT_PERCENT: u16 = 50;
 const DETAIL_HEIGHT_PERCENT: u16 = 50;
@@ -19,38 +20,76 @@ const HELP_PANEL_HEIGHT: u16 = 3;
 const TABLE_BORDER_AND_HEADER_HEIGHT: u16 = 3;
 const MIN_VISIBLE_ROWS_FOR_PREVIEW: usize = 10;
 
+enum ViewerState {
+    Loading(oneshot::Receiver<Result<Vec<MongoLogEntry>>>),
+    Loaded(Vec<MongoLogEntry>),
+    Error(String),
+}
+
 pub struct ViewerScreen {
-    entries: Vec<MongoLogEntry>,
-    filename: String,
+    state: ViewerState,
+    notify: Arc<Notify>,
+    cluster_name: String,
     table_state: TableViewState,
     table_visible_height: usize,
 }
 
 impl ViewerScreen {
-    pub fn new(cluster_name: &str) -> Result<Self> {
-        let content = atlas::clusters::get_cluster_log(cluster_name)?;
+    pub fn new(api: Arc<dyn AtlasApi>, hostname: &str, cluster_name: &str) -> Self {
+        let (tx, rx) = oneshot::channel();
+        let notify = Arc::new(Notify::new());
 
-        let entries: Vec<_> = content
-            .lines()
-            .filter_map(log_entry::parse_log_line)
-            .collect();
+        let task_notify = notify.clone();
+        let hostname = hostname.to_string();
+        tokio::spawn(async move {
+            let result = api.download_cluster_log(&hostname, LogType::Mongodb).await;
+            let _ = tx.send(result);
+            task_notify.notify_one();
+        });
 
-        Ok(Self {
-            entries,
-            filename: cluster_name.to_string(),
+        Self {
+            state: ViewerState::Loading(rx),
+            notify,
+            cluster_name: cluster_name.to_string(),
             table_state: TableViewState::new(),
             table_visible_height: 0,
-        })
+        }
     }
 
-    /// Build from in-memory entries (for tests/snapshots). Skips cluster I/O.
     #[cfg(test)]
     pub fn from_entries(entries: Vec<MongoLogEntry>, filename: impl Into<String>) -> Self {
         Self {
-            entries,
-            filename: filename.into(),
+            state: ViewerState::Loaded(entries),
+            notify: Arc::new(Notify::new()),
+            cluster_name: filename.into(),
             table_state: TableViewState::new(),
             table_visible_height: 0,
+        }
+    }
+
+    fn try_receive(&mut self) {
+        let current = std::mem::replace(
+            &mut self.state,
+            ViewerState::Error("state taken".to_string()),
+        );
+
+        self.state = match current {
+            ViewerState::Loading(mut rx) => match rx.try_recv() {
+                Ok(Ok(entries)) => ViewerState::Loaded(entries),
+                Ok(Err(e)) => ViewerState::Error(format!("{e:#}")),
+                Err(oneshot::error::TryRecvError::Empty) => ViewerState::Loading(rx),
+                Err(oneshot::error::TryRecvError::Closed) => {
+                    ViewerState::Error("download task dropped without sending".to_string())
+                }
+            },
+            other => other,
+        };
+    }
+
+    fn entries(&self) -> &[MongoLogEntry] {
+        match &self.state {
+            ViewerState::Loaded(entries) => entries,
+            _ => &[],
         }
     }
 
@@ -75,39 +114,51 @@ impl ViewerScreen {
             area.height.saturating_sub(TABLE_BORDER_AND_HEADER_HEIGHT) as usize;
 
         let table = table_view::render_table(
-            &self.entries,
+            self.entries(),
             &self.table_state,
             self.table_visible_height,
-            &self.filename,
+            &self.cluster_name,
             area.width,
         );
         frame.render_widget(table, area);
     }
 
     fn render_preview(&self, frame: &mut Frame, area: ratatui::layout::Rect) {
-        if let Some(entry) = self.entries.get(self.table_state.selected_index) {
+        if let Some(entry) = self.entries().get(self.table_state.selected_index) {
             let detail = Self::render_detail_preview(entry);
             frame.render_widget(detail, area);
         }
     }
-}
 
-impl Screen for ViewerScreen {
-    fn render(&mut self, frame: &mut Frame) {
-        // Split screen into content area and help panel
+    fn render_loading(&self, frame: &mut Frame) {
+        let text = format!("Loading logs for {}...", self.cluster_name);
+        let paragraph = Paragraph::new(text)
+            .alignment(Alignment::Center)
+            .block(Block::default().borders(Borders::ALL).title("Loading"));
+        frame.render_widget(paragraph, frame.area());
+    }
+
+    fn render_error(&self, frame: &mut Frame, msg: &str) {
+        let text = format!("Error: {msg}");
+        let paragraph = Paragraph::new(text)
+            .style(Style::default().fg(Color::Red))
+            .alignment(Alignment::Center)
+            .block(Block::default().borders(Borders::ALL).title("Error"));
+        frame.render_widget(paragraph, frame.area());
+    }
+
+    fn render_loaded(&mut self, frame: &mut Frame) {
         let main_chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([Constraint::Min(0), Constraint::Length(HELP_PANEL_HEIGHT)])
             .split(frame.area());
 
-        // Calculate if we have enough space for preview
         let content_height = main_chunks[0].height;
         let table_height_with_preview = (content_height * TABLE_HEIGHT_PERCENT / 100)
             .saturating_sub(TABLE_BORDER_AND_HEADER_HEIGHT)
             as usize;
         let show_preview = table_height_with_preview >= MIN_VISIBLE_ROWS_FOR_PREVIEW;
 
-        // Render content area (table + optional preview)
         if show_preview {
             let content_chunks = Layout::default()
                 .direction(Direction::Vertical)
@@ -123,34 +174,63 @@ impl Screen for ViewerScreen {
             self.render_table(frame, main_chunks[0]);
         }
 
-        // Render help panel (always at the bottom)
         let help = Self::render_help_panel();
         frame.render_widget(help, main_chunks[1]);
     }
+}
+
+impl Screen for ViewerScreen {
+    fn render(&mut self, frame: &mut Frame) {
+        self.try_receive();
+
+        match &self.state {
+            ViewerState::Loading(_) => self.render_loading(frame),
+            ViewerState::Loaded(_) => self.render_loaded(frame),
+            ViewerState::Error(msg) => {
+                let msg = msg.clone();
+                self.render_error(frame, &msg);
+            }
+        }
+    }
 
     fn handle_input(&mut self, key: KeyCode) -> Result<ScreenAction> {
-        let max_index = self.entries.len().saturating_sub(1);
+        match &self.state {
+            ViewerState::Loading(_) | ViewerState::Error(_) => match key {
+                KeyCode::Char('q') | KeyCode::Esc => Ok(ScreenAction::Pop),
+                _ => Ok(ScreenAction::NoOp),
+            },
+            ViewerState::Loaded(entries) => {
+                let max_index = entries.len().saturating_sub(1);
 
-        match key {
-            KeyCode::Char('q') | KeyCode::Esc => Ok(ScreenAction::Pop),
-            KeyCode::Enter => {
-                if let Some(entry) = self.entries.get(self.table_state.selected_index) {
-                    let detail_screen = DetailScreen::new(entry);
-                    Ok(ScreenAction::Push(Box::new(detail_screen)))
-                } else {
-                    Ok(ScreenAction::NoOp)
+                match key {
+                    KeyCode::Char('q') | KeyCode::Esc => Ok(ScreenAction::Pop),
+                    KeyCode::Enter => {
+                        if let Some(entry) = entries.get(self.table_state.selected_index) {
+                            let detail_screen = DetailScreen::new(entry);
+                            Ok(ScreenAction::Push(Box::new(detail_screen)))
+                        } else {
+                            Ok(ScreenAction::NoOp)
+                        }
+                    }
+                    KeyCode::Up => {
+                        self.table_state.move_up();
+                        Ok(ScreenAction::NoOp)
+                    }
+                    KeyCode::Down => {
+                        self.table_state
+                            .move_down(max_index, self.table_visible_height);
+                        Ok(ScreenAction::NoOp)
+                    }
+                    _ => Ok(ScreenAction::NoOp),
                 }
             }
-            KeyCode::Up => {
-                self.table_state.move_up();
-                Ok(ScreenAction::NoOp)
-            }
-            KeyCode::Down => {
-                self.table_state
-                    .move_down(max_index, self.table_visible_height);
-                Ok(ScreenAction::NoOp)
-            }
-            _ => Ok(ScreenAction::NoOp),
+        }
+    }
+
+    fn update_notify(&self) -> Option<Arc<Notify>> {
+        match &self.state {
+            ViewerState::Loading(_) => Some(self.notify.clone()),
+            _ => None,
         }
     }
 }
