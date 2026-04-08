@@ -67,7 +67,8 @@ pub async fn view_log() -> Result<()> {
                         _ => ScreenAction::NoOp,
                     }
                 }
-                _ = notify.notified() => ScreenAction::NoOp,
+                // Notify fired (animation tick or load complete)
+                _ = notify.notified() => current.on_notify()?,
             }
         } else {
             match event_stream.next().await {

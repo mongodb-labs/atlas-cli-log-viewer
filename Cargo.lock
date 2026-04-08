@@ -159,6 +159,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "throbber-widgets-tui",
  "tokio",
  "typed-builder 0.20.1",
 ]
@@ -2437,6 +2438,16 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn",
+]
+
+[[package]]
+name = "throbber-widgets-tui"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1d36b5738d666a2b4c91b7c24998a8588db724b3107258343ebf8824bf55b06d"
+dependencies = [
+ "rand",
+ "ratatui",
 ]
 
 [[package]]
