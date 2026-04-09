@@ -17,7 +17,7 @@ http = "1"
 mongodb-atlas-cli = { version = "0.2.1", features = ["derive"] }
 ratatui = "0.29.0"
 throbber-widgets-tui = "0.8"
-serde = { version = "1.0.228", features = ["derive"] }
+serde ={ version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.148"
 tokio = { version = "1", features = ["rt", "macros", "sync", "time"] }
 typed-builder = "0.20"

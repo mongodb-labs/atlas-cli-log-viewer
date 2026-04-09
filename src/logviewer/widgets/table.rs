@@ -147,77 +147,50 @@ mod tests {
 
     #[test]
     fn table_view_state_new_defaults_to_zero() {
-        // Arrange & Act
         let state = TableViewState::new();
-
-        // Assert
         assert_eq!(state.scroll, 0);
         assert_eq!(state.selected_index, 0);
     }
 
     #[test]
     fn move_up_at_top_does_not_go_negative() {
-        // Arrange
         let mut state = TableViewState {
             scroll: 0,
             selected_index: 0,
         };
-
-        // Act
         state.move_up();
-
-        // Assert
         assert_eq!(state.selected_index, 0);
         assert_eq!(state.scroll, 0);
     }
 
     #[test]
     fn move_up_decrements_selected_and_adjusts_scroll() {
-        // Arrange
         let mut state = TableViewState {
             scroll: 2,
             selected_index: 3,
         };
-
-        // Act
         state.move_up();
-
-        // Assert
         assert_eq!(state.selected_index, 2);
         assert_eq!(state.scroll, 2);
     }
 
     #[test]
     fn move_down_respects_max_index() {
-        // Arrange
         let mut state = TableViewState {
             scroll: 0,
             selected_index: 2,
         };
-        let max_index = 2;
-        let visible_height = 5;
-
-        // Act
-        state.move_down(max_index, visible_height);
-
-        // Assert (already at max)
+        state.move_down(2, 5);
         assert_eq!(state.selected_index, 2);
     }
 
     #[test]
     fn move_down_increments_and_scrolls_when_at_bottom() {
-        // Arrange
         let mut state = TableViewState {
             scroll: 0,
             selected_index: 2,
         };
-        let max_index = 10;
-        let visible_height = 3;
-
-        // Act
-        state.move_down(max_index, visible_height);
-
-        // Assert
+        state.move_down(10, 3);
         assert_eq!(state.selected_index, 3);
         assert_eq!(state.scroll, 1);
     }

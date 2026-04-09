@@ -4,11 +4,11 @@
 //! - Update snapshots after UI changes: `INSTA_UPDATE=1 cargo test snapshot` or
 //!   run tests (they fail), then `cargo insta review` (requires `cargo install cargo-insta`).
 
-use super::detail_screen::DetailScreen;
-use super::menu::MenuScreen;
-use super::screen::Screen;
-use super::table_view::{self, TableViewState};
-use super::viewer::ViewerScreen;
+use super::component::Component;
+use super::components::detail::DetailScreen;
+use super::components::menu::MenuScreen;
+use super::components::viewer::ViewerScreen;
+use super::widgets::table::{self, TableViewState};
 use crate::log_entry::{self, MongoLogEntry};
 use insta::assert_snapshot;
 use ratatui::{backend::TestBackend, Terminal};
@@ -38,8 +38,7 @@ fn fixtures(lines: &[&str]) -> Vec<MongoLogEntry> {
 
 #[test]
 fn snapshot_menu() {
-    use crate::atlas::{ClusterInfo, MockAtlasApi};
-    use std::sync::Arc;
+    use crate::atlas::ClusterInfo;
 
     let clusters = vec![
         ClusterInfo {
@@ -62,12 +61,16 @@ fn snapshot_menu() {
             ],
         },
     ];
-    let api: Arc<dyn crate::atlas::AtlasApi> = Arc::new(MockAtlasApi::new());
-    let mut menu = MenuScreen::new(clusters, api);
+    let mut menu = MenuScreen::new(clusters);
     let mut terminal =
         Terminal::new(TestBackend::new(TERM_WIDTH, TERM_HEIGHT)).expect("test terminal");
 
-    terminal.draw(|frame| menu.render(frame)).unwrap();
+    terminal
+        .draw(|frame| {
+            let area = frame.area();
+            menu.render(frame, area);
+        })
+        .unwrap();
 
     assert_snapshot!(terminal.backend());
 }
@@ -79,7 +82,12 @@ fn snapshot_detail_screen() {
     let mut terminal =
         Terminal::new(TestBackend::new(TERM_WIDTH, TERM_HEIGHT)).expect("test terminal");
 
-    terminal.draw(|frame| detail_screen.render(frame)).unwrap();
+    terminal
+        .draw(|frame| {
+            let area = frame.area();
+            detail_screen.render(frame, area);
+        })
+        .unwrap();
 
     assert_snapshot!(terminal.backend());
 }
@@ -91,7 +99,12 @@ fn snapshot_detail_screen_client_metadata() {
     let mut terminal =
         Terminal::new(TestBackend::new(TERM_WIDTH, TERM_HEIGHT)).expect("test terminal");
 
-    terminal.draw(|frame| detail_screen.render(frame)).unwrap();
+    terminal
+        .draw(|frame| {
+            let area = frame.area();
+            detail_screen.render(frame, area);
+        })
+        .unwrap();
 
     assert_snapshot!(terminal.backend());
 }
@@ -108,9 +121,9 @@ fn snapshot_table_view() {
     terminal
         .draw(|frame| {
             let area = frame.area();
-            let table =
-                table_view::render_table(&entries, &state, visible_height, filename, area.width);
-            frame.render_widget(table, area);
+            let widget =
+                table::render_table(&entries, &state, visible_height, filename, area.width);
+            frame.render_widget(widget, area);
         })
         .unwrap();
 
@@ -133,9 +146,9 @@ fn snapshot_table_view_with_attr_truncation() {
     terminal
         .draw(|frame| {
             let area = frame.area();
-            let table =
-                table_view::render_table(&entries, &state, visible_height, filename, area.width);
-            frame.render_widget(table, area);
+            let widget =
+                table::render_table(&entries, &state, visible_height, filename, area.width);
+            frame.render_widget(widget, area);
         })
         .unwrap();
 
@@ -149,7 +162,12 @@ fn snapshot_viewer_with_table_and_detail_preview() {
     let mut terminal =
         Terminal::new(TestBackend::new(TERM_WIDTH, TERM_HEIGHT_TALL)).expect("test terminal");
 
-    terminal.draw(|frame| viewer.render(frame)).unwrap();
+    terminal
+        .draw(|frame| {
+            let area = frame.area();
+            viewer.render(frame, area);
+        })
+        .unwrap();
 
     assert_snapshot!(terminal.backend());
 }
@@ -161,7 +179,12 @@ fn snapshot_viewer_table_only() {
     let mut terminal =
         Terminal::new(TestBackend::new(TERM_WIDTH, TERM_HEIGHT)).expect("test terminal");
 
-    terminal.draw(|frame| viewer.render(frame)).unwrap();
+    terminal
+        .draw(|frame| {
+            let area = frame.area();
+            viewer.render(frame, area);
+        })
+        .unwrap();
 
     assert_snapshot!(terminal.backend());
 }

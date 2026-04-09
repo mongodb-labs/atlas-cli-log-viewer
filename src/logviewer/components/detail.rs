@@ -1,15 +1,16 @@
-use anyhow::Result;
 use crossterm::event::KeyCode;
 use ratatui::{
-    layout::{Constraint, Direction, Layout},
+    layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Style},
     text::{Line, Span},
     widgets::{Block, Borders, Paragraph, Wrap},
     Frame,
 };
 
-use super::screen::{Screen, ScreenAction};
 use crate::log_entry::MongoLogEntry;
+
+use super::super::component::Component;
+use super::super::message::Message;
 
 pub const FIELD_NAME_WIDTH: usize = 5;
 pub const FIELD_SEPARATOR: &str = " | ";
@@ -37,9 +38,7 @@ impl DetailScreen {
     }
 
     fn render_help_panel() -> Paragraph<'static> {
-        let help_text = "↑/↓: Scroll | q/Esc: Back";
-
-        Paragraph::new(help_text)
+        Paragraph::new("↑/↓: Scroll | q/Esc: Back")
             .style(Style::default().fg(Color::Gray))
             .block(Block::default().borders(Borders::ALL))
     }
@@ -52,7 +51,6 @@ impl DetailScreen {
         for (name, value) in fields {
             let value_lines: Vec<_> = value.lines().collect();
 
-            // Add field line (single line is the common case)
             let mut field_line = vec![
                 Span::styled(
                     format!("{name:FIELD_NAME_WIDTH$}"),
@@ -66,7 +64,6 @@ impl DetailScreen {
             }
             all_lines.push(Line::from(field_line));
 
-            // Handle multi-line values by indenting extra lines
             for extra_line in value_lines.iter().skip(1) {
                 all_lines.push(Line::from(vec![
                     Span::raw(INDENTATION),
@@ -90,12 +87,30 @@ impl DetailScreen {
     }
 }
 
-impl Screen for DetailScreen {
-    fn render(&mut self, frame: &mut Frame) {
+impl Component for DetailScreen {
+    fn handle(&mut self, msg: Message) -> Option<Message> {
+        match msg {
+            Message::Key(key) => match key.code {
+                KeyCode::Char('q') | KeyCode::Esc => Some(Message::Pop),
+                KeyCode::Up => {
+                    self.scroll = self.scroll.saturating_sub(1);
+                    Some(Message::NoOp)
+                }
+                KeyCode::Down => {
+                    self.scroll = (self.scroll + 1).min(self.max_scroll());
+                    Some(Message::NoOp)
+                }
+                _ => Some(Message::NoOp),
+            },
+            _ => Some(Message::NoOp),
+        }
+    }
+
+    fn render(&mut self, f: &mut Frame, area: Rect) {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([Constraint::Min(0), Constraint::Length(HELP_PANEL_HEIGHT)])
-            .split(frame.area());
+            .split(area);
 
         self.visible_height = chunks[0].height.saturating_sub(2) as usize;
 
@@ -106,25 +121,8 @@ impl Screen for DetailScreen {
             .collect();
         let paragraph = Self::create_detail_paragraph(visible_lines, "Log Entry Detail");
 
-        frame.render_widget(paragraph, chunks[0]);
-
-        let help = Self::render_help_panel();
-        frame.render_widget(help, chunks[1]);
-    }
-
-    fn handle_input(&mut self, key: KeyCode) -> Result<ScreenAction> {
-        match key {
-            KeyCode::Char('q') | KeyCode::Esc => Ok(ScreenAction::Pop),
-            KeyCode::Up => {
-                self.scroll = self.scroll.saturating_sub(1);
-                Ok(ScreenAction::NoOp)
-            }
-            KeyCode::Down => {
-                self.scroll = (self.scroll + 1).min(self.max_scroll());
-                Ok(ScreenAction::NoOp)
-            }
-            _ => Ok(ScreenAction::NoOp),
-        }
+        f.render_widget(paragraph, chunks[0]);
+        f.render_widget(Self::render_help_panel(), chunks[1]);
     }
 }
 
@@ -135,14 +133,10 @@ mod tests {
 
     #[test]
     fn format_entry_lines_produces_lines_with_field_names() {
-        // Arrange
         let line = r#"{"t":{"$date":"2024-01-15T10:30:45.123Z"},"s":"I","c":"NETWORK","id":12345,"ctx":"conn123","msg":"Connection accepted"}"#;
         let entry = log_entry::parse_log_line(line).expect("parse");
-
-        // Act
         let lines = DetailScreen::format_entry_lines(&entry);
 
-        // Assert (first line is "t" field; "msg" / "Connection accepted" is on a later line)
         assert!(!lines.is_empty());
         let first_line = format!("{:?}", lines[0]);
         assert!(first_line.contains("t") || first_line.contains("Time"));
@@ -152,14 +146,10 @@ mod tests {
 
     #[test]
     fn format_entry_lines_multiline_value_adds_indented_lines() {
-        // Arrange: msg with newline
         let line = r#"{"t":{"$date":"2024-01-15T10:30:45.123Z"},"s":"I","c":"X","id":1,"ctx":"","msg":"line1\nline2\nline3"}"#;
         let entry = log_entry::parse_log_line(line).expect("parse");
-
-        // Act
         let lines = DetailScreen::format_entry_lines(&entry);
 
-        // Assert: more than one line for the msg field (indented continuation lines)
         let has_indentation = lines.iter().any(|l| {
             let s = format!("{:?}", l);
             s.contains(INDENTATION) || s.contains("line2") || s.contains("line3")
