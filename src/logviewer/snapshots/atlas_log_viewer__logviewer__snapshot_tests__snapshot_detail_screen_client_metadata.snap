@@ -1,7 +1,6 @@
 ---
 source: src/logviewer/snapshot_tests.rs
 expression: terminal.backend()
-snapshot_kind: text
 ---
 "┌Log Entry Detail──────────────────────────────────────────────────────────────────────────────────────────────────────┐"
 "│t     | 2025-12-10T10:56:38.068+00:00                                                                                 │"

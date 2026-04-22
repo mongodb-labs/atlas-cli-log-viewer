@@ -1,7 +1,6 @@
 ---
 source: src/logviewer/snapshot_tests.rs
 expression: terminal.backend()
-snapshot_kind: text
 ---
 "┌test.log──────────────────────────────────────────────────────────────────────────────────────────────────────────────┐"
 "│Time     S Comp     ID     Ctx    Msg                       Svc    Attr          Tags            Trunc      Size      │"

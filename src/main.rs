@@ -1,9 +1,6 @@
-use std::env;
-
-use anyhow::{Context, Ok, Result};
-use args::{Cli, PluginCommand};
+use anyhow::Result;
+use args::{Cli, LogViewerArgs};
 use clap::Parser;
-use dialoguer::Input;
 
 mod args;
 mod atlas;
@@ -12,39 +9,6 @@ mod logviewer;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
-    let args: PluginCommand = Cli::parse().into();
-
-    match args {
-        PluginCommand::Hello => hello(),
-        PluginCommand::Printenv => printenv(),
-        PluginCommand::Stdinreader => stdinreader(),
-        PluginCommand::Viewlog => logviewer::view_log().await,
-    }
-}
-
-fn hello() -> Result<()> {
-    println!("Hello world!");
-
-    Ok(())
-}
-
-fn printenv() -> Result<()> {
-    println!("Environment variables: ");
-
-    for (key, value) in env::vars() {
-        println!("\t- {key}={value}");
-    }
-
-    Ok(())
-}
-
-fn stdinreader() -> Result<()> {
-    let name = Input::<String>::new()
-        .with_prompt("Please enter your name")
-        .interact_text()
-        .context("prompting name")?;
-
-    println!("Hello, {name}!");
-
-    Ok(())
+    let _args: LogViewerArgs = Cli::parse().into();
+    logviewer::view_log().await
 }

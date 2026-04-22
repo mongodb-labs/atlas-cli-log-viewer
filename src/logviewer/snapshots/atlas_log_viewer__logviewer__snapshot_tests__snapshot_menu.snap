@@ -1,7 +1,6 @@
 ---
 source: src/logviewer/snapshot_tests.rs
 expression: terminal.backend()
-snapshot_kind: text
 ---
 "┌Clusters──────────────────────────────────────┐┌Hosts — cluster-a─────────────────────────────────────────────────────┐"
 "│cluster-a                                     ││cluster-a-shard-00-00.example.net                                     │"
