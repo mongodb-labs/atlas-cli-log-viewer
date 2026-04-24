@@ -1,7 +1,7 @@
 # atlas-log-viewer
 
 [![CI](https://github.com/jeroenvervaeke/atlas-cli-log-viewer/actions/workflows/ci.yml/badge.svg)](https://github.com/jeroenvervaeke/atlas-cli-log-viewer/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-1.0.0-blue)](https://github.com/jeroenvervaeke/atlas-cli-log-viewer/releases)
+[![Version](https://img.shields.io/badge/version-0.0.1-blue)](https://github.com/jeroenvervaeke/atlas-cli-log-viewer/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Atlas CLI](https://img.shields.io/badge/Atlas_CLI-1.47.0%2B-green)](https://www.mongodb.com/docs/atlas/cli/current/)
 
