@@ -1,48 +1,51 @@
-# Atlas CLI Rust Plugin Example
-This repository is a template for an example plugin in rust for the [Atlas CLI](https://github.com/Atlas-CLI/Atlas-CLI).
+# atlas-log-viewer
 
-For more information on how Atlas CLI plugins work, please see the [Atlas CLI plugin ocumentation](https://github.com/mongodb/atlas-cli-plugin-example/blob/master/README.md).
+[![CI](https://github.com/jeroenvervaeke/atlas-cli-log-viewer/actions/workflows/ci.yml/badge.svg)](https://github.com/jeroenvervaeke/atlas-cli-log-viewer/actions/workflows/ci.yml)
+[![Version](https://img.shields.io/badge/version-1.0.0-blue)](https://github.com/jeroenvervaeke/atlas-cli-log-viewer/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Atlas CLI](https://img.shields.io/badge/Atlas_CLI-1.47.0%2B-green)](https://www.mongodb.com/docs/atlas/cli/current/)
 
-**Important note**: This template needs Atlas CLI 1.35.0+ to work (which is not yet released as of today 2024-12-19, this commit is needed: https://github.com/mongodb/mongodb-atlas-cli/commit/0c757933bcb6580141ab7b5f6f06d58a741cb5c1)
+An [Atlas CLI](https://www.mongodb.com/docs/atlas/cli/current/) plugin that provides an interactive TUI for downloading and browsing/filtering MongoDB Atlas cluster logs directly from your terminal.
 
-## Use the template
-This repository is a template repository.
+<!-- Add demo GIF here -->
 
-1. Press "Use this template" button to create a new repository from this template.
-2. Update `Cargo.toml` with your plugin information.
-    - `name`: The name of your plugin.
-    - `description`: A short description of your plugin.
-    - `repository`: The URL of your GitHub repository.
-    - `version`: The version of your plugin.
-3. Update `manifest.template.yml` with your plugin information.
-    - `name`: The name of your plugin.
-    - `description`: A short description of your plugin.
-    - `commands`: A list of commands for your plugin. Update this after updating the source code.
-4. Update the source code with your plugin logic.
+## Features
 
-## Create a new release
-Once you have updated the source code, you can create a new release.
+- **Cluster & host selection** — browse all clusters and hostnames in your project from a single menu
+- **Log streaming** — downloads and decompresses logs directly from the Atlas API with a live loading indicator
+- **Interactive log table** — scrollable, filterable view of log entries
+- **Entry detail view** — expand any log entry to inspect its full structured content
+- **Keyboard-driven** — navigate entirely from the keyboard; contextual help shown in-app
 
-This template has github actions setup to create a new release when a new tag is created.
+## Prerequisites
 
-This example will describe how to create a new release with version number `1.0.0`.
+- Atlas CLI `1.47.0` or higher
+- A configured Atlas CLI profile with valid credentials (`atlas auth login`)
 
-1. Bump the version number in `Cargo.toml`.
-    - update the version number to `1.0.0`
-    - commit the change
-2. Create a tag which matches the version number.
-    - `git tag v1.0.0`
-    - `git push --tags`
-3. Go to the actions tab of your repository and follow the action which creates a new release.
-    - https://github.com/[your-username]/[your-plugin-repository]/actions
-4. After a few minutes, you should see a new release in the releases tab.
+## Installation
 
-## Run the plugin
-You can run your plugin with the following steps:
+```sh
+atlas plugin install jeroenvervaeke/atlas-cli-log-viewer
+```
 
-1. Install the Atlas CLI plugin.
-    - `atlas plugin install [your-username]/[your-plugin-repository]`
-2. Verify the plugin is installed.
-    - `atlas plugin list`
-3. Run the plugin.
-    - `atlas [your-plugin-command]`
+## Usage
+
+As an Atlas CLI plugin:
+
+```sh
+atlas log-viewer
+```
+
+Or as a standalone binary:
+
+```sh
+atlas-log-viewer
+```
+
+## Contributing
+
+Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for build instructions, how to run tests, and the snapshot testing workflow.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
