@@ -1,8 +1,10 @@
+use crate::logviewer::widgets::as_table::{AsTable, Cell};
+use ratatui::{
+    layout::Constraint,
+    style::{Color, Style},
+};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
-
-pub const TAGS_SUMMARY_LENGTH: usize = 15;
-pub const SIZE_SUMMARY_LENGTH: usize = 10;
 
 fn deserialize_optional_json_as_string<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
 where
@@ -78,32 +80,6 @@ impl MongoLogEntry {
     }
 
     #[must_use]
-    pub fn get_attr_summary_with_max_len(&self, max_len: usize) -> String {
-        truncate_optional(self.attr.as_deref(), max_len)
-    }
-
-    #[must_use]
-    pub fn get_msg_summary_with_max_len(&self, max_len: usize) -> String {
-        truncate_optional(Some(&self.msg), max_len)
-    }
-
-    #[must_use]
-    pub fn get_tags_summary(&self) -> String {
-        let s = self.tags.as_ref().map(|t| format!("{t:?}"));
-        truncate_optional(s.as_deref(), TAGS_SUMMARY_LENGTH)
-    }
-
-    #[must_use]
-    pub fn get_truncated_summary_with_max_len(&self, max_len: usize) -> String {
-        truncate_optional(self.truncated.as_deref(), max_len)
-    }
-
-    #[must_use]
-    pub fn get_size_summary(&self) -> String {
-        truncate_optional(self.size.as_deref(), SIZE_SUMMARY_LENGTH)
-    }
-
-    #[must_use]
     pub fn as_fields(&self) -> Vec<(String, String)> {
         let mut fields = vec![
             ("t".to_string(), self.t.clone()),
@@ -139,6 +115,64 @@ impl MongoLogEntry {
     }
 }
 
+const MONGO_TABLE_CONSTRAINTS: [Constraint; 11] = [
+    Constraint::Length(8),  // Time (HH:MM:SS)
+    Constraint::Length(1),  // S
+    Constraint::Length(8),  // Component
+    Constraint::Length(6),  // ID
+    Constraint::Fill(1),    // Context
+    Constraint::Fill(4),    // Message
+    Constraint::Length(6),  // Svc
+    Constraint::Fill(2),    // Attr
+    Constraint::Length(15), // Tags
+    Constraint::Length(10), // Truncated
+    Constraint::Length(10), // Size
+];
+
+fn severity_style(s: &str) -> Style {
+    match s {
+        "E" => Style::default().fg(Color::Red),
+        "W" => Style::default().fg(Color::Yellow),
+        "I" => Style::default().fg(Color::Green),
+        _ => Style::default(),
+    }
+}
+
+impl AsTable<11> for MongoLogEntry {
+    fn headers() -> [&'static str; 11] {
+        [
+            "Time", "S", "Comp", "ID", "Ctx", "Msg", "Svc", "Attr", "Tags", "Trunc", "Size",
+        ]
+    }
+
+    fn column_widths() -> [Constraint; 11] {
+        MONGO_TABLE_CONSTRAINTS
+    }
+
+    fn row_cells(&self) -> [Cell; 11] {
+        [
+            self.get_timestamp().into(),
+            Cell {
+                content: self.s.clone(),
+                style: Some(severity_style(&self.s)),
+            },
+            self.c.clone().into(),
+            self.id.to_string().into(),
+            self.ctx.clone().into(),
+            self.msg.clone().into(),
+            self.svc.clone().into(),
+            self.attr.as_deref().unwrap_or("").to_string().into(),
+            self.tags
+                .as_ref()
+                .map(|t| format!("{t:?}"))
+                .unwrap_or_default()
+                .into(),
+            self.truncated.as_deref().unwrap_or("").to_string().into(),
+            self.size.as_deref().unwrap_or("").to_string().into(),
+        ]
+    }
+}
+
 #[must_use]
 pub fn parse_log_line(line: &str) -> Option<MongoLogEntry> {
     serde_json::from_str(line)
@@ -147,24 +181,6 @@ pub fn parse_log_line(line: &str) -> Option<MongoLogEntry> {
             entry.raw = line.to_string();
             entry
         })
-}
-
-fn truncate_with_ellipsis(s: &str, max_len: usize) -> String {
-    const ELLIPSIS: &str = "…";
-    let char_count = s.chars().count();
-    if char_count > max_len {
-        let truncate_at = max_len.saturating_sub(ELLIPSIS.chars().count()); // Reserve space for "…"
-        let truncated: String = s.chars().take(truncate_at).collect();
-        format!("{truncated}{ELLIPSIS}")
-    } else {
-        s.to_string()
-    }
-}
-
-/// Truncates the string with "…" when over max_len; returns default for None.
-fn truncate_optional(opt: Option<&str>, max_len: usize) -> String {
-    opt.map(|s| truncate_with_ellipsis(s, max_len))
-        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -242,20 +258,72 @@ mod tests {
         assert_eq!(timestamp, "10:30:45");
         Ok(())
     }
+}
+
+#[cfg(test)]
+mod as_table_tests {
+    use super::*;
+    use crate::logviewer::widgets::as_table::AsTable;
+    use ratatui::style::{Color, Style};
+
+    fn entry(line: &str) -> MongoLogEntry {
+        parse_log_line(line).expect("fixture must parse")
+    }
+
+    const SIMPLE: &str = r#"{"t":{"$date":"2024-01-15T10:30:45.123Z"},"s":"I","c":"NETWORK","id":12345,"ctx":"conn123","msg":"Connection accepted"}"#;
+    const ERROR: &str = r#"{"t":{"$date":"2024-01-15T10:30:45.123Z"},"s":"E","c":"NETWORK","id":1,"ctx":"","msg":"x"}"#;
+    const WARNING: &str = r#"{"t":{"$date":"2024-01-15T10:30:45.123Z"},"s":"W","c":"NETWORK","id":1,"ctx":"","msg":"x"}"#;
 
     #[test]
-    fn get_attr_summary_with_max_len_truncates_to_given_length() -> anyhow::Result<()> {
-        // Arrange: attr longer than requested max_len
-        let line = r#"{"t":{"$date":"2024-01-15T10:30:45.123Z"},"s":"I","c":"NETWORK","id":1,"ctx":"","msg":"x","attr":{"longKey":"123456789012345678901234567890"}}"#;
-        let max_len = 20;
+    fn headers_returns_11_elements() {
+        let headers = MongoLogEntry::headers();
+        assert_eq!(headers.len(), 11);
+        assert_eq!(headers[0], "Time");
+        assert_eq!(headers[1], "S");
+        assert_eq!(headers[5], "Msg");
+    }
 
-        // Act
-        let entry = parse_log_line(line).ok_or_else(|| anyhow!("parse"))?;
-        let summary = entry.get_attr_summary_with_max_len(max_len);
+    #[test]
+    fn column_widths_returns_11_elements() {
+        let widths = MongoLogEntry::column_widths();
+        assert_eq!(widths.len(), 11);
+    }
 
-        // Assert: truncated with ellipsis, length within limit
-        assert!(summary.ends_with('…'));
-        assert!(summary.chars().count() <= max_len + 1);
-        Ok(())
+    #[test]
+    fn row_cells_returns_11_cells() {
+        let cells = entry(SIMPLE).row_cells();
+        assert_eq!(cells.len(), 11);
+    }
+
+    #[test]
+    fn row_cells_severity_error_has_red_style() {
+        let cells = entry(ERROR).row_cells();
+        assert_eq!(cells[1].style, Some(Style::default().fg(Color::Red)));
+    }
+
+    #[test]
+    fn row_cells_severity_warning_has_yellow_style() {
+        let cells = entry(WARNING).row_cells();
+        assert_eq!(cells[1].style, Some(Style::default().fg(Color::Yellow)));
+    }
+
+    #[test]
+    fn row_cells_severity_info_has_green_style() {
+        let cells = entry(SIMPLE).row_cells();
+        assert_eq!(cells[1].style, Some(Style::default().fg(Color::Green)));
+    }
+
+    #[test]
+    fn row_cells_non_severity_columns_have_no_style() {
+        let cells = entry(SIMPLE).row_cells();
+        assert!(cells[0].style.is_none()); // Time
+        assert!(cells[2].style.is_none()); // Component
+        assert!(cells[5].style.is_none()); // Msg
+    }
+
+    #[test]
+    fn row_cells_timestamp_is_time_only() {
+        let cells = entry(SIMPLE).row_cells();
+        assert_eq!(cells[0].content, "10:30:45");
     }
 }

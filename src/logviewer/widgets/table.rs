@@ -1,30 +1,11 @@
 use ratatui::{
-    layout::{Constraint, Direction, Layout, Rect},
+    layout::{Direction, Layout, Rect},
     style::{Color, Modifier, Style},
-    widgets::{Block, Borders, Row, Table},
+    widgets::{Block, Borders, Cell as RatatuiCell, Row, Table},
 };
 
-use crate::log_entry::MongoLogEntry;
+use crate::logviewer::widgets::as_table::AsTable;
 
-const TABLE_COLUMN_CONSTRAINTS: [Constraint; 11] = [
-    Constraint::Length(8),  // Time (HH:MM:SS)
-    Constraint::Length(1),  // S
-    Constraint::Length(8),  // Component
-    Constraint::Length(6),  // ID
-    Constraint::Fill(1),    // Context (shortened)
-    Constraint::Fill(4),    // Message (weight 2)
-    Constraint::Length(6),  // Svc
-    Constraint::Fill(2),    // Attr (weight 1)
-    Constraint::Length(15), // Tags (truncated)
-    Constraint::Length(10), // Truncated (truncated)
-    Constraint::Length(10), // Size (truncated)
-];
-
-const ATTR_COLUMN_INDEX: usize = 7;
-const MSG_COLUMN_INDEX: usize = 5;
-const TRUNCATED_COLUMN_INDEX: usize = 6;
-
-const ELLIPSIS_MARGIN: u16 = 6;
 const DEFAULT_COLUMN_WIDTH: u16 = 20;
 const BLOCK_BORDER_WIDTH: u16 = 2;
 
@@ -57,51 +38,46 @@ impl TableViewState {
     }
 }
 
-fn get_severity_style(severity: &str) -> Style {
-    match severity {
-        "E" => Style::default().fg(Color::Red),
-        "W" => Style::default().fg(Color::Yellow),
-        "I" => Style::default().fg(Color::Green),
-        _ => Style::default(),
+fn truncate_with_ellipsis(s: &str, max_len: usize) -> String {
+    const ELLIPSIS: &str = "…";
+    let char_count = s.chars().count();
+    if char_count > max_len {
+        let truncate_at = max_len.saturating_sub(ELLIPSIS.chars().count());
+        let truncated: String = s.chars().take(truncate_at).collect();
+        format!("{truncated}{ELLIPSIS}")
+    } else {
+        s.to_string()
     }
 }
 
-fn column_width(widths: &[Rect], index: usize) -> usize {
-    widths
-        .get(index)
-        .map(|r| r.width)
-        .unwrap_or(DEFAULT_COLUMN_WIDTH) as usize
-}
-
-pub fn render_table<'a>(
-    entries: &'a [MongoLogEntry],
+pub fn render_table<'a, const N: usize, T: AsTable<N>>(
+    entries: &'a [T],
     state: &TableViewState,
     visible_height: usize,
     filename: &'a str,
     area_width: u16,
 ) -> Table<'a> {
+    let column_spacing: u16 = N.saturating_sub(1) as u16;
     let widths = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints(TABLE_COLUMN_CONSTRAINTS)
+        .constraints(T::column_widths())
         .split(Rect::new(
             0,
             0,
-            area_width.saturating_sub(BLOCK_BORDER_WIDTH),
+            area_width.saturating_sub(BLOCK_BORDER_WIDTH + column_spacing),
             1,
         ));
 
-    let msg_width = column_width(&widths, MSG_COLUMN_INDEX);
-    let attr_width = column_width(&widths, ATTR_COLUMN_INDEX);
-    let truncated_width = column_width(&widths, TRUNCATED_COLUMN_INDEX);
+    let col_pixel_widths: Vec<usize> = (0..N)
+        .map(|i| {
+            widths
+                .get(i)
+                .map(|r| r.width)
+                .unwrap_or(DEFAULT_COLUMN_WIDTH) as usize
+        })
+        .collect();
 
-    let msg_max = msg_width.saturating_sub(ELLIPSIS_MARGIN as usize);
-    let attr_max = attr_width.saturating_sub(ELLIPSIS_MARGIN as usize);
-    let truncated_max = truncated_width.saturating_sub(ELLIPSIS_MARGIN as usize);
-
-    let header = Row::new(vec![
-        "Time", "S", "Comp", "ID", "Ctx", "Msg", "Svc", "Attr", "Tags", "Trunc", "Size",
-    ])
-    .style(
+    let header = Row::new(T::headers()).style(
         Style::default()
             .fg(Color::Yellow)
             .add_modifier(Modifier::BOLD),
@@ -113,30 +89,29 @@ pub fn render_table<'a>(
         .skip(state.scroll)
         .take(visible_height)
         .map(|(global_idx, entry)| {
-            let mut style = get_severity_style(&entry.s);
+            let is_selected = global_idx == state.selected_index;
+            let cells = entry.row_cells();
 
-            if global_idx == state.selected_index {
-                style = style.add_modifier(Modifier::BOLD).bg(Color::DarkGray);
-            }
+            let ratatui_cells: Vec<RatatuiCell> = cells
+                .into_iter()
+                .zip(col_pixel_widths.iter())
+                .map(|(cell, &col_width)| {
+                    let content = truncate_with_ellipsis(&cell.content, col_width);
+                    let base_style = cell.style.unwrap_or_default();
+                    let style = if is_selected {
+                        base_style.add_modifier(Modifier::BOLD).bg(Color::DarkGray)
+                    } else {
+                        base_style
+                    };
+                    RatatuiCell::new(content).style(style)
+                })
+                .collect();
 
-            Row::new(vec![
-                entry.get_timestamp(),
-                entry.s.clone(),
-                entry.c.clone(),
-                entry.id.to_string(),
-                entry.ctx.clone(),
-                entry.get_msg_summary_with_max_len(msg_max),
-                entry.svc.clone(),
-                entry.get_attr_summary_with_max_len(attr_max),
-                entry.get_tags_summary(),
-                entry.get_truncated_summary_with_max_len(truncated_max),
-                entry.get_size_summary(),
-            ])
-            .style(style)
+            Row::new(ratatui_cells)
         })
         .collect();
 
-    Table::new(rows, TABLE_COLUMN_CONSTRAINTS)
+    Table::new(rows, T::column_widths())
         .header(header)
         .block(Block::default().borders(Borders::ALL).title(filename))
 }
