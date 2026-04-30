@@ -30,6 +30,20 @@ pub trait AsTable<const N: usize> {
     fn row_cells(&self) -> [Cell; N];
 }
 
+/// Lets `render_table` accept a borrowed view (`&[&T]`) — used by the viewer
+/// to render a filtered subset without cloning entries.
+impl<const N: usize, T: AsTable<N>> AsTable<N> for &T {
+    fn headers() -> [&'static str; N] {
+        T::headers()
+    }
+    fn column_widths() -> [Constraint; N] {
+        T::column_widths()
+    }
+    fn row_cells(&self) -> [Cell; N] {
+        (*self).row_cells()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

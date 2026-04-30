@@ -1,6 +1,7 @@
 pub mod component;
 pub mod components;
 pub mod coordinator;
+pub mod filter;
 pub mod message;
 pub mod widgets;
 
