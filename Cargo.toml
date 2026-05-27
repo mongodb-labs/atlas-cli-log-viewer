@@ -2,7 +2,7 @@
 name = "atlas-log-viewer"
 version = "0.0.1"
 edition = "2021"
-repository = "https://github.com/jeroenvervaeke/atlas-cli-log-viewer"
+repository = "https://github.com/mongodb-labs/atlas-cli-log-viewer"
 
 [[bin]]
 name = "atlas-log-viewer"

@@ -1,7 +1,7 @@
 # atlas-log-viewer
 
-[![CI](https://github.com/jeroenvervaeke/atlas-cli-log-viewer/actions/workflows/ci.yml/badge.svg)](https://github.com/jeroenvervaeke/atlas-cli-log-viewer/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-0.0.1-blue)](https://github.com/jeroenvervaeke/atlas-cli-log-viewer/releases)
+[![CI](https://github.com/mongodb-labs/atlas-cli-log-viewer/actions/workflows/ci.yml/badge.svg)](https://github.com/mongodb-labs/atlas-cli-log-viewer/actions/workflows/ci.yml)
+[![Version](https://img.shields.io/badge/version-0.0.1-blue)](https://github.com/mongodb-labs/atlas-cli-log-viewer/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Atlas CLI](https://img.shields.io/badge/Atlas_CLI-1.47.0%2B-green)](https://www.mongodb.com/docs/atlas/cli/current/)
 
@@ -25,7 +25,7 @@ An [Atlas CLI](https://www.mongodb.com/docs/atlas/cli/current/) plugin that prov
 ## Installation
 
 ```sh
-atlas plugin install jeroenvervaeke/atlas-cli-log-viewer
+atlas plugin install mongodb-labs/atlas-cli-log-viewer
 ```
 
 ## Usage
