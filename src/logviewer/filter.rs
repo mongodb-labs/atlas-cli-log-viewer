@@ -174,6 +174,7 @@ pub struct FilterState {
     pub severity: SeverityFilter,
     pub time_from: Option<DateTime>,
     pub time_to: Option<DateTime>,
+    pub text: String,
 }
 
 impl FilterState {
@@ -201,6 +202,12 @@ impl FilterState {
                 return false;
             }
         }
+        if !self.text.is_empty() {
+            let needle = self.text.to_lowercase();
+            if !entry.raw.to_lowercase().contains(&needle) {
+                return false;
+            }
+        }
         true
     }
 
@@ -221,6 +228,7 @@ pub enum FilterFocus {
     SeverityDebug,
     TimeFrom,
     TimeTo,
+    Text,
 }
 
 impl FilterFocus {
@@ -231,18 +239,20 @@ impl FilterFocus {
             Self::SeverityInfo => Self::SeverityDebug,
             Self::SeverityDebug => Self::TimeFrom,
             Self::TimeFrom => Self::TimeTo,
-            Self::TimeTo => Self::SeverityError,
+            Self::TimeTo => Self::Text,
+            Self::Text => Self::SeverityError,
         }
     }
 
     pub fn prev(self) -> Self {
         match self {
-            Self::SeverityError => Self::TimeTo,
+            Self::SeverityError => Self::Text,
             Self::SeverityWarning => Self::SeverityError,
             Self::SeverityInfo => Self::SeverityWarning,
             Self::SeverityDebug => Self::SeverityInfo,
             Self::TimeFrom => Self::SeverityDebug,
             Self::TimeTo => Self::TimeFrom,
+            Self::Text => Self::TimeTo,
         }
     }
 
@@ -273,7 +283,8 @@ impl FilterFocus {
             | Self::SeverityInfo
             | Self::SeverityDebug => Self::TimeFrom,
             Self::TimeFrom => Self::TimeTo,
-            Self::TimeTo => Self::SeverityError,
+            Self::TimeTo => Self::Text,
+            Self::Text => Self::SeverityError,
         }
     }
 
@@ -282,11 +293,21 @@ impl FilterFocus {
             Self::SeverityError
             | Self::SeverityWarning
             | Self::SeverityInfo
-            | Self::SeverityDebug => Self::TimeTo,
+            | Self::SeverityDebug => Self::Text,
             Self::TimeFrom => Self::SeverityError,
             Self::TimeTo => Self::TimeFrom,
+            Self::Text => Self::TimeTo,
         }
     }
+}
+
+/// Where Esc/Enter lands after an `EditingText` session — back to the
+/// popup if the user got here from it, or all the way to Normal if entered
+/// via the `/` shortcut.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextEntry {
+    Normal,
+    FilterPopup,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -303,12 +324,18 @@ pub enum ViewerInputMode {
         /// instead of appending to it.
         fresh: bool,
     },
+    EditingText {
+        buffer: String,
+        fresh: bool,
+        from: TextEntry,
+    },
 }
 
 impl ViewerInputMode {
     pub fn focus(&self) -> Option<FilterFocus> {
         match self {
             Self::Filter { focus } | Self::EditingTime { focus, .. } => Some(*focus),
+            Self::EditingText { .. } => Some(FilterFocus::Text),
             Self::Normal => None,
         }
     }
@@ -320,8 +347,12 @@ mod tests {
     use crate::log_entry::parse_log_line;
 
     fn entry(s: &str) -> MongoLogEntry {
+        entry_with_msg(s, "x")
+    }
+
+    fn entry_with_msg(s: &str, msg: &str) -> MongoLogEntry {
         parse_log_line(&format!(
-            r#"{{"t":{{"$date":"2024-01-15T10:00:00.000Z"}},"s":"{s}","c":"COMMAND","id":1,"ctx":"","msg":"x"}}"#
+            r#"{{"t":{{"$date":"2024-01-15T10:00:00.000Z"}},"s":"{s}","c":"COMMAND","id":1,"ctx":"","msg":"{msg}"}}"#
         ))
         .expect("fixture must parse")
     }
@@ -469,8 +500,10 @@ mod tests {
         use FilterFocus::*;
         assert_eq!(SeverityError.next(), SeverityWarning);
         assert_eq!(SeverityDebug.next(), TimeFrom);
-        assert_eq!(TimeTo.next(), SeverityError);
-        assert_eq!(SeverityError.prev(), TimeTo);
+        assert_eq!(TimeTo.next(), Text);
+        assert_eq!(Text.next(), SeverityError);
+        assert_eq!(SeverityError.prev(), Text);
+        assert_eq!(Text.prev(), TimeTo);
         assert_eq!(TimeFrom.prev(), SeverityDebug);
     }
 
@@ -480,9 +513,10 @@ mod tests {
         assert_eq!(SeverityError.move_right(), SeverityWarning);
         assert_eq!(SeverityDebug.move_right(), SeverityError);
         assert_eq!(SeverityError.move_left(), SeverityDebug);
-        // No-op on time fields
+        // No-op on time/text fields
         assert_eq!(TimeFrom.move_right(), TimeFrom);
         assert_eq!(TimeTo.move_left(), TimeTo);
+        assert_eq!(Text.move_right(), Text);
     }
 
     #[test]
@@ -490,10 +524,12 @@ mod tests {
         use FilterFocus::*;
         assert_eq!(SeverityWarning.move_down(), TimeFrom);
         assert_eq!(TimeFrom.move_down(), TimeTo);
-        assert_eq!(TimeTo.move_down(), SeverityError);
-        assert_eq!(SeverityWarning.move_up(), TimeTo);
+        assert_eq!(TimeTo.move_down(), Text);
+        assert_eq!(Text.move_down(), SeverityError);
+        assert_eq!(SeverityWarning.move_up(), Text);
         assert_eq!(TimeFrom.move_up(), SeverityError);
         assert_eq!(TimeTo.move_up(), TimeFrom);
+        assert_eq!(Text.move_up(), TimeTo);
     }
 
     #[test]
@@ -514,5 +550,21 @@ mod tests {
         assert!(f.matches(&entry("I")));
         assert!(f.matches(&entry("W")));
         assert!(f.matches(&entry("E")));
+    }
+
+    #[test]
+    fn text_filter_matches_substring_case_insensitive() {
+        let f = FilterState {
+            text: "CONN123".into(),
+            ..Default::default()
+        };
+        assert!(f.matches(&entry_with_msg("I", "client conn123 accepted")));
+        assert!(!f.matches(&entry_with_msg("I", "unrelated message")));
+    }
+
+    #[test]
+    fn empty_text_is_noop() {
+        let f = FilterState::default();
+        assert!(f.matches(&entry_with_msg("I", "anything")));
     }
 }

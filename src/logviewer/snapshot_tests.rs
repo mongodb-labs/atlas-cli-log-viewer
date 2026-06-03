@@ -249,3 +249,33 @@ fn snapshot_viewer_active_severity_filter() {
     let terminal = render_viewer(&mut viewer, TERM_HEIGHT);
     assert_snapshot!(terminal.backend());
 }
+
+#[test]
+fn snapshot_viewer_text_input_open() {
+    let entries = fixtures(&[
+        FIXTURE_LINE_ACCEPTED,
+        FIXTURE_LINE_CHECKPOINT,
+        FIXTURE_LINE_DEBUG,
+    ]);
+    let mut viewer = ViewerScreen::from_entries(entries, "test.log");
+    send_key(&mut viewer, KeyCode::Char('/'));
+    let terminal = render_viewer(&mut viewer, TERM_HEIGHT);
+    assert_snapshot!(terminal.backend());
+}
+
+#[test]
+fn snapshot_viewer_active_text_filter() {
+    let entries = fixtures(&[
+        FIXTURE_LINE_ACCEPTED,
+        FIXTURE_LINE_CHECKPOINT,
+        FIXTURE_LINE_DEBUG,
+    ]);
+    let mut viewer = ViewerScreen::from_entries(entries, "test.log");
+    send_key(&mut viewer, KeyCode::Char('/'));
+    for c in "checkpoint".chars() {
+        send_key(&mut viewer, KeyCode::Char(c));
+    }
+    send_key(&mut viewer, KeyCode::Enter);
+    let terminal = render_viewer(&mut viewer, TERM_HEIGHT);
+    assert_snapshot!(terminal.backend());
+}

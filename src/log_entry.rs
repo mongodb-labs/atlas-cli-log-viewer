@@ -140,7 +140,7 @@ impl MongoLogEntry {
 
 const MONGO_TABLE_CONSTRAINTS: [Constraint; 11] = [
     Constraint::Length(8),  // Time (HH:MM:SS)
-    Constraint::Length(1),  // S
+    Constraint::Length(2),  // S
     Constraint::Length(8),  // Component
     Constraint::Length(6),  // ID
     Constraint::Fill(1),    // Context

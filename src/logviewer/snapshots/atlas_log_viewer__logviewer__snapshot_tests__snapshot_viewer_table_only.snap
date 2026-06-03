@@ -4,9 +4,9 @@ expression: terminal.backend()
 snapshot_kind: text
 ---
 "┌test.log──────────────────────────────────────────────────────────────────────────────────────────────────────────────┐"
-"│Time     S Comp     ID     Ctx    Msg                       Svc    Attr          Tags            Trunc      Size      │"
-"│10:30:45 I NETWORK  12345  conn1… Connection accepted                                                                 │"
-"│10:30:46 W STORAGE  67890  ctx2   Checkpoint started                                                                  │"
+"│Time     S  Comp     ID     Ctx    Msg                       Svc    Attr         Tags            Trunc      Size      │"
+"│10:30:45 I  NETWORK  12345  conn1… Connection accepted                                                                │"
+"│10:30:46 W  STORAGE  67890  ctx2   Checkpoint started                                                                 │"
 "│                                                                                                                      │"
 "│                                                                                                                      │"
 "│                                                                                                                      │"

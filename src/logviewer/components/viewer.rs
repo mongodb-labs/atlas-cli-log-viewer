@@ -12,7 +12,7 @@ use crate::log_entry::MongoLogEntry;
 
 use super::super::component::Component;
 use super::super::filter::{
-    FilterFocus, FilterState, SeverityFilter, TimeInputBuffer, ViewerInputMode,
+    DateTime, FilterFocus, FilterState, SeverityFilter, TextEntry, TimeInputBuffer, ViewerInputMode,
 };
 use super::super::message::{Message, ScreenId};
 use super::super::widgets::table::{self, TableViewState};
@@ -25,7 +25,7 @@ const FILTER_BAR_HEIGHT: u16 = 3;
 const TABLE_BORDER_AND_HEADER_HEIGHT: u16 = 3;
 const MIN_VISIBLE_ROWS_FOR_PREVIEW: usize = 10;
 const FILTER_POPUP_WIDTH: u16 = 96;
-const FILTER_POPUP_HEIGHT: u16 = 7;
+const FILTER_POPUP_HEIGHT: u16 = 8;
 
 enum ViewerState {
     Loading(ThrobberState),
@@ -85,6 +85,14 @@ impl ViewerScreen {
     }
 
     fn rebuild_filtered_indices(&mut self) {
+        // Remember the absolute entry index the cursor is currently on (if any),
+        // so the same entry — or the nearest survivor — can be re-selected after
+        // the filter rebuilds.
+        let prev_abs = self
+            .filtered_indices
+            .get(self.table_state.selected_index)
+            .copied();
+
         self.filtered_indices = self
             .entries()
             .iter()
@@ -92,7 +100,24 @@ impl ViewerScreen {
             .filter(|(_, e)| self.filter.matches(e))
             .map(|(i, _)| i)
             .collect();
+
+        let new_selected = match prev_abs {
+            // filtered_indices is sorted ascending; binary_search gives exact
+            // position on hit, insertion point on miss (= nearest above).
+            Some(abs) => match self.filtered_indices.binary_search(&abs) {
+                Ok(pos) => pos,
+                Err(insert_pos) => insert_pos.min(self.filtered_indices.len().saturating_sub(1)),
+            },
+            None => 0,
+        };
+
         self.table_state = TableViewState::new();
+        self.table_state.selected_index = new_selected;
+        // Keep the cursor on-screen — if it'd land below the viewport,
+        // scroll so it sits at the bottom row.
+        if self.table_visible_height > 0 && new_selected >= self.table_visible_height {
+            self.table_state.scroll = new_selected.saturating_sub(self.table_visible_height - 1);
+        }
     }
 
     fn centered_rect(width: u16, height: u16, area: Rect) -> Rect {
@@ -110,7 +135,10 @@ impl ViewerScreen {
                 "←/→: Severity  ↑/↓: Row  Tab: All  Space: Toggle  Enter: Edit time  r: Reset  Esc: Close"
             }
             ViewerInputMode::EditingTime { .. } => {
-                "0-9: YYYY-MM-DD HH:MM:SS (date alone OK) | Backspace: delete | Enter: confirm | Esc: cancel"
+                "0-9: YYYY-MM-DD HH:MM:SS | Backspace: delete | Enter: confirm | Esc: cancel"
+            }
+            ViewerInputMode::EditingText { .. } => {
+                "type to filter (case-insensitive) | Backspace: delete | Enter: confirm | Esc: cancel"
             }
         };
         Paragraph::new(text)
@@ -169,6 +197,9 @@ impl ViewerScreen {
                 spans.push(Span::raw(" "));
                 spans.push(sev_badge(label, active, color, false));
             }
+            if !filter.text.is_empty() {
+                spans.push(Span::raw(format!("  text: \"{}\"", filter.text)));
+            }
             match (filter.time_from, filter.time_to) {
                 (None, None) => {}
                 (Some(a), None) => spans.push(Span::raw(format!("  from {a}"))),
@@ -202,6 +233,7 @@ impl ViewerScreen {
                 Constraint::Length(1), // severity
                 Constraint::Length(1), // from
                 Constraint::Length(1), // to
+                Constraint::Length(1), // text filter
                 Constraint::Length(1), // spacer
                 Constraint::Min(0),    // hints
             ])
@@ -210,8 +242,18 @@ impl ViewerScreen {
         let filter = &self.filter;
         let focus = self.input_mode.focus();
         let is_focused = |target| focus == Some(target);
+        let severity_row_focused = matches!(
+            focus,
+            Some(
+                FilterFocus::SeverityError
+                    | FilterFocus::SeverityWarning
+                    | FilterFocus::SeverityInfo
+                    | FilterFocus::SeverityDebug
+            )
+        );
+        let sev_marker = if severity_row_focused { "❯ " } else { "  " };
 
-        let mut sev_spans = vec![Span::raw("Severity:  ")];
+        let mut sev_spans = vec![Span::raw(format!("{sev_marker}Severity:  "))];
         for (label, active, color, target) in severity_badges(&filter.severity) {
             sev_spans.push(sev_badge(label, active, color, is_focused(target)));
             sev_spans.push(Span::raw(severity_long_name(target)));
@@ -220,13 +262,47 @@ impl ViewerScreen {
 
         f.render_widget(self.time_row("From: ", FilterFocus::TimeFrom), rows[1]);
         f.render_widget(self.time_row("To:   ", FilterFocus::TimeTo), rows[2]);
+        f.render_widget(self.text_row(), rows[3]);
         f.render_widget(
             Paragraph::new(
-                "  ←/→: severity  ↑/↓: row  Tab: all  Space: toggle  Enter: edit  r: reset  Esc: close",
+                "  ↑/↓: row  ←/→: severity  Space: toggle  Enter: edit  /: text  r: reset  Esc: close",
             )
             .style(Style::default().fg(Color::DarkGray)),
-            rows[4],
+            rows[5],
         );
+    }
+
+    fn text_row(&self) -> Paragraph<'static> {
+        let focused = self.input_mode.focus() == Some(FilterFocus::Text);
+        let (value, fresh) = match &self.input_mode {
+            ViewerInputMode::EditingText { buffer, fresh, .. } => (format!("{buffer}|"), *fresh),
+            _ => {
+                let v = if self.filter.text.is_empty() {
+                    "(empty)".to_string()
+                } else {
+                    self.filter.text.clone()
+                };
+                (v, false)
+            }
+        };
+        let marker = if focused { "❯ " } else { "  " };
+        let value_style = if focused {
+            let mut s = Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD);
+            if fresh {
+                s = s.add_modifier(Modifier::UNDERLINED);
+            }
+            s
+        } else if value == "(empty)" {
+            Style::default().fg(Color::DarkGray)
+        } else {
+            Style::default()
+        };
+        Paragraph::new(Line::from(vec![
+            Span::raw(format!("{marker}Text:   ")),
+            Span::styled(value, value_style),
+        ]))
     }
 
     fn time_row(&self, label: &str, target: FilterFocus) -> Paragraph<'static> {
@@ -350,6 +426,16 @@ impl ViewerScreen {
                 };
                 Some(Message::NoOp)
             }
+            KeyCode::Char('/') => {
+                let buffer = self.filter.text.clone();
+                let fresh = !buffer.is_empty();
+                self.input_mode = ViewerInputMode::EditingText {
+                    buffer,
+                    fresh,
+                    from: TextEntry::Normal,
+                };
+                Some(Message::NoOp)
+            }
             KeyCode::Enter => {
                 let entry = self.selected_entry()?.clone();
                 Some(Message::Push(Box::new(ScreenId::Detail(Box::new(entry)))))
@@ -379,11 +465,24 @@ impl ViewerScreen {
             KeyCode::Down => self.set_filter_focus(focus.move_down()),
             KeyCode::Left => self.set_filter_focus(focus.move_left()),
             KeyCode::Right => self.set_filter_focus(focus.move_right()),
+            // 'r' and 'f' stay as popup-wide commands across every focus.
+            KeyCode::Char('r') => {
+                self.filter = FilterState::default();
+                self.rebuild_filtered_indices();
+            }
+            KeyCode::Char('f') | KeyCode::Esc => self.input_mode = ViewerInputMode::Normal,
             KeyCode::Char(' ') | KeyCode::Enter => {
                 if self.filter.severity.toggle(focus) {
                     self.rebuild_filtered_indices();
+                } else if focus == FilterFocus::Text {
+                    let buffer = self.filter.text.clone();
+                    let fresh = !buffer.is_empty();
+                    self.input_mode = ViewerInputMode::EditingText {
+                        buffer,
+                        fresh,
+                        from: TextEntry::FilterPopup,
+                    };
                 } else {
-                    // Time field — open the editor pre-filled with the current value.
                     let buffer = TimeInputBuffer::from(self.filter.time_value(focus));
                     let fresh = !buffer.raw.is_empty();
                     self.input_mode = ViewerInputMode::EditingTime {
@@ -393,9 +492,8 @@ impl ViewerScreen {
                     };
                 }
             }
-            // Typing a digit on a time field jumps straight into the editor
-            // with that digit as the first character (skipping the pre-fill,
-            // same end state as Enter-then-type).
+            // Digit on a time field jumps straight into the time editor with
+            // that digit as the first char (skipping the pre-fill).
             KeyCode::Char(c)
                 if c.is_ascii_digit()
                     && matches!(focus, FilterFocus::TimeFrom | FilterFocus::TimeTo) =>
@@ -408,11 +506,15 @@ impl ViewerScreen {
                     fresh: false,
                 };
             }
-            KeyCode::Char('r') => {
-                self.filter = FilterState::default();
-                self.rebuild_filtered_indices();
+            // Any other printable char on the Text field jumps into the
+            // text editor with that char as the first char.
+            KeyCode::Char(c) if focus == FilterFocus::Text && !c.is_control() => {
+                self.input_mode = ViewerInputMode::EditingText {
+                    buffer: c.to_string(),
+                    fresh: false,
+                    from: TextEntry::FilterPopup,
+                };
             }
-            KeyCode::Char('f') | KeyCode::Esc => self.input_mode = ViewerInputMode::Normal,
             _ => {}
         }
         Some(Message::NoOp)
@@ -456,9 +558,23 @@ impl ViewerScreen {
                     self.rebuild_filtered_indices();
                     self.set_filter_focus(focus);
                 } else if let Some(dt) = buffer.parse() {
+                    // Date-only input on the upper bound rolls forward to the
+                    // end of that day, so "until 2024-01-15" includes the
+                    // whole day rather than excluding it.
+                    let date_only = buffer.raw.len() <= 10;
+                    let resolved = if focus == FilterFocus::TimeTo && date_only {
+                        DateTime {
+                            hour: 23,
+                            minute: 59,
+                            second: 59,
+                            ..dt
+                        }
+                    } else {
+                        dt
+                    };
                     match focus {
-                        FilterFocus::TimeFrom => self.filter.time_from = Some(dt),
-                        FilterFocus::TimeTo => self.filter.time_to = Some(dt),
+                        FilterFocus::TimeFrom => self.filter.time_from = Some(resolved),
+                        FilterFocus::TimeTo => self.filter.time_to = Some(resolved),
                         _ => {}
                     }
                     self.rebuild_filtered_indices();
@@ -473,6 +589,49 @@ impl ViewerScreen {
                 }
             }
             KeyCode::Esc => self.set_filter_focus(focus),
+            _ => {}
+        }
+        Some(Message::NoOp)
+    }
+
+    fn handle_editing_text(
+        &mut self,
+        key: KeyCode,
+        mut buffer: String,
+        fresh: bool,
+        from: TextEntry,
+    ) -> Option<Message> {
+        let exit_to = |this: &mut Self| match from {
+            TextEntry::Normal => this.input_mode = ViewerInputMode::Normal,
+            TextEntry::FilterPopup => this.set_filter_focus(FilterFocus::Text),
+        };
+
+        match key {
+            KeyCode::Char(c) if !c.is_control() => {
+                if fresh {
+                    buffer.clear();
+                }
+                buffer.push(c);
+                self.input_mode = ViewerInputMode::EditingText {
+                    buffer,
+                    fresh: false,
+                    from,
+                };
+            }
+            KeyCode::Backspace => {
+                buffer.pop();
+                self.input_mode = ViewerInputMode::EditingText {
+                    buffer,
+                    fresh: false,
+                    from,
+                };
+            }
+            KeyCode::Enter => {
+                self.filter.text = buffer;
+                self.rebuild_filtered_indices();
+                exit_to(self);
+            }
+            KeyCode::Esc => exit_to(self),
             _ => {}
         }
         Some(Message::NoOp)
@@ -510,6 +669,11 @@ impl Component for ViewerScreen {
                         buffer,
                         fresh,
                     } => self.handle_editing_input(key.code, focus, buffer, fresh),
+                    ViewerInputMode::EditingText {
+                        buffer,
+                        fresh,
+                        from,
+                    } => self.handle_editing_text(key.code, buffer, fresh, from),
                 },
             },
             _ => Some(Message::NoOp),
