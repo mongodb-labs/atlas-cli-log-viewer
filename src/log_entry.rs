@@ -79,6 +79,29 @@ impl MongoLogEntry {
             .map_or_else(|| self.t.clone(), ToString::to_string)
     }
 
+    /// `(year, month, day, hour, minute, second)` parsed from `t`. Strips any
+    /// `.subsec` and trailing timezone (`Z` / `+HH:MM`); the filter compares
+    /// these tuples directly via derived `Ord`.
+    #[must_use]
+    pub fn parsed_timestamp(&self) -> Option<(u16, u8, u8, u8, u8, u8)> {
+        // Drop subseconds and timezone suffix.
+        let head = self.t.split('.').next().unwrap_or(&self.t);
+        let head = head.split(['Z', '+']).next().unwrap_or(head);
+        let (date, time) = head.split_once('T')?;
+
+        let mut d = date.split('-');
+        let year: u16 = d.next()?.parse().ok()?;
+        let month: u8 = d.next()?.parse().ok()?;
+        let day: u8 = d.next()?.parse().ok()?;
+
+        let mut t = time.splitn(3, ':');
+        let hour: u8 = t.next()?.parse().ok()?;
+        let minute: u8 = t.next()?.parse().ok()?;
+        let second: u8 = t.next().and_then(|p| p.parse().ok()).unwrap_or(0);
+
+        Some((year, month, day, hour, minute, second))
+    }
+
     #[must_use]
     pub fn as_fields(&self) -> Vec<(String, String)> {
         let mut fields = vec![
@@ -117,7 +140,7 @@ impl MongoLogEntry {
 
 const MONGO_TABLE_CONSTRAINTS: [Constraint; 11] = [
     Constraint::Length(8),  // Time (HH:MM:SS)
-    Constraint::Length(1),  // S
+    Constraint::Length(2),  // S
     Constraint::Length(8),  // Component
     Constraint::Length(6),  // ID
     Constraint::Fill(1),    // Context
@@ -129,11 +152,17 @@ const MONGO_TABLE_CONSTRAINTS: [Constraint; 11] = [
     Constraint::Length(10), // Size
 ];
 
+#[must_use]
+pub fn is_debug_severity(s: &str) -> bool {
+    s == "D" || (s.starts_with('D') && s[1..].parse::<u8>().is_ok())
+}
+
 fn severity_style(s: &str) -> Style {
     match s {
         "E" => Style::default().fg(Color::Red),
         "W" => Style::default().fg(Color::Yellow),
         "I" => Style::default().fg(Color::Green),
+        s if is_debug_severity(s) => Style::default().fg(Color::Cyan),
         _ => Style::default(),
     }
 }
